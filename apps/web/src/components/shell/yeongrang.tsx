@@ -41,7 +41,8 @@ export function Yeongrang({ student = false, aiOn = false }: { student?: boolean
   const [pending, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [msgs, pending]);
+  // 중괄호 필수: 최신 크롬의 scrollIntoView 는 Promise 를 돌려줘 React 가 정리 함수로 부르다 화면이 깨진다
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, pending]);
   // 노션처럼 오른쪽 사이드 창 (2026-10-22): 열리면 PC 본문이 창 폭만큼 비켜 선다(globals.css body[data-yr]) · Esc 로 닫기
   useEffect(() => {
     document.body.dataset.yr = open ? "open" : "";
