@@ -1,6 +1,7 @@
 import "server-only";
 import { homeroomStudents, type ActivityArea } from "@/lib/domain/activity";
 import { schoolYear } from "@/lib/domain/curriculum";
+import { programScope } from "@/lib/domain/merge";
 import { can } from "@/lib/domain/policy";
 import { rowNumbers, sortLines, type LogRow, type TextRow, type TextsTab } from "@/lib/domain/texts-view";
 import type { Student, Viewer } from "@/lib/domain/types";
@@ -19,7 +20,9 @@ export type TextsOption = {
   label: string;
   /** 고르기 줄 값 비교용 */
   key: string;
-} & ({ kind: "scope"; input: ClassScopeInput } | { kind: "logs"; input: LogsScope });
+} & ({ kind: "scope"; input: ClassScopeInput } | { kind: "logs"; input: LogsScope } | { kind: "program"; input: { area: ProgramArea } });
+
+type ProgramArea = "자율·자치" | "진로";
 
 const byNo = (a: Student, b: Student) => a.grade - b.grade || a.classNo - b.classNo || a.number - b.number;
 
@@ -59,6 +62,12 @@ export async function textsOptions(v: Viewer, tab: TextsTab): Promise<TextsOptio
       }
     }
     return out;
+  }
+  // 특색활동 (N88): 담임 반 자율 · 진로 — 받은 초안에서 확정한 글
+  if (tab === "program") {
+    if (!h || !can(v, "homeroom.view")) return [];
+    const n = homeroomStudents(v, await repo.listStudents()).length;
+    return (["자율·자치", "진로"] as const).map((area) => ({ kind: "program", input: { area }, query: { area }, key: area, label: `${cls} ${area === "자율·자치" ? "자율" : area} · ${n}명` }));
   }
   // 누가기록: 내 동아리 · 담임 반 자율 · 진로 (누가기록 화면과 같은 범위)
   if (!can(v, "logs.write")) return [];
@@ -105,6 +114,22 @@ export async function textsRows(v: Viewer, input: ClassScopeInput): Promise<Text
       status: textStatus(r.latest.get(s.id)), href: editorHref(r, s.id),
     })),
   };
+}
+
+/**
+ * 특색활동 행 (N88): 받은 초안을 [확정]하면 담임 조각(programScope)으로 들어간다 — 그 조각을 학생마다 모은다 (최신 위).
+ * 확정한 초안이 있는 학생만. 담임 반 학생만 (homeroom.view)
+ */
+export async function programRows(v: Viewer, area: ProgramArea): Promise<{ students: number; rows: LogRow[]; href: string } | null> {
+  if (v.kind !== "teacher" || !v.teacher.homeroom || !can(v, "homeroom.view")) return null;
+  const students = homeroomStudents(v, await repo.listStudents());
+  const memos = await repo.listRecordMemos(programScope(area), students.map((s) => s.id));
+  const nos = rowNumbers(students);
+  const rows: LogRow[] = students.flatMap((s, i) => {
+    const lines = sortLines(memos.filter((m) => m.studentId === s.id && m.content.trim()).map((m) => ({ date: m.createdAt.slice(0, 10), content: m.content })));
+    return lines.length ? [{ id: s.id, no: nos[i], name: s.name, lines }] : [];
+  });
+  return { students: students.length, rows, href: "/homeroom/drafts" };
 }
 
 /** 누가기록 행: 기록이 있는 학생만 (최신 위). students = 범위 학생 수 */

@@ -6,12 +6,14 @@ import { gateBand, gateCheck } from "./length-gate";
 import { makeStudentNo } from "./roster";
 import { toTsv } from "./tsv";
 
-export type TextsTab = "setuk" | "record" | "behavior" | "logs";
+// 특색활동 (N88): 담임이 받은 초안에서 확정한 글(자율 · 진로) — 학생마다 줄로 모아 본다
+export type TextsTab = "setuk" | "record" | "behavior" | "logs" | "program";
 export const TEXTS_TABS: { key: TextsTab; label: string }[] = [
   { key: "setuk", label: "세특" },
   { key: "record", label: "창체" },
   { key: "behavior", label: "행발" },
   { key: "logs", label: "누가기록" },
+  { key: "program", label: "특색활동" },
 ];
 export const parseTextsTab = (v: unknown): TextsTab => (TEXTS_TABS.some((t) => t.key === v) ? (v as TextsTab) : "setuk");
 
@@ -64,12 +66,13 @@ export function copyAllTsv(rows: { no: string; name: string; text: string }[]): 
   return toTsv(["번호", "이름", "글"], rows.map((r) => [r.no, r.name, r.text]));
 }
 
-export const AREA_NOUN: Record<Exclude<TextsTab, "logs">, string> = { setuk: "세특", record: "창체", behavior: "행발" };
+export const AREA_NOUN: Record<Exclude<TextsTab, "logs" | "program">, string> = { setuk: "세특", record: "창체", behavior: "행발" };
 
 /** 빈 화면 한 줄 */
 export function emptyLine(tab: TextsTab, who: TextsWho, students: number): string {
   if (!students) return "이 반에 학생이 없어요";
   if (tab === "logs") return "남긴 누가기록이 아직 없어요";
+  if (tab === "program") return "확정한 특색활동 초안이 아직 없어요";
   return who === "confirmed" ? `확정한 ${AREA_NOUN[tab]}이 아직 없어요` : `쓴 ${AREA_NOUN[tab]}이 아직 없어요`;
 }
 
@@ -95,6 +98,9 @@ export function logStats(lines: LogLine[]): string {
 
 /** 행 복사: 모든 줄 "10.19 글" */
 export const logText = (lines: LogLine[]) => lines.map((l) => `${logDate(l.date)} ${l.content}`).join("\n");
+
+/** "13명 · 확정한 초안 9건" */
+export const programSummary = (students: number, rows: LogRow[]) => `${students}명 · 확정한 초안 ${rows.reduce((n, r) => n + r.lines.length, 0)}건`;
 
 /** "12명 · 기록 41건" */
 export const logsSummary = (students: number, rows: LogRow[]) => `${students}명 · 기록 ${rows.reduce((n, r) => n + r.lines.length, 0)}건`;

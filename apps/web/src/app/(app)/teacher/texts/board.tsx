@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, Download, Pencil } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, Download, Pencil, Printer } from "lucide-react";
 import { cx } from "@/components/ui";
 import { ExcelExport } from "@/components/writing/excel-export";
 import { ImportButton } from "./import-dialog";
@@ -24,6 +25,77 @@ async function writeClipboard(text: string) {
   await navigator.clipboard.writeText(text);
 }
 
+// ---------- 인쇄 (N88 a 2048:23829 · b 2048:35940 · c 2048:35996): 고른 학생(없으면 보이는 모두) · 행 하나 → 학생 한 장씩 A4 ----------
+// 머리 버튼과 행 체크는 서로 다른 곳에 그려져 작은 공용 저장소로 잇는다. 인쇄 모양은 globals.css .print-root · .print-paper
+const picks = new Set<string>();
+let printing: string[] | null = null;
+let ver = 0;
+const subs = new Set<() => void>();
+const emit = () => { ver++; subs.forEach((f) => f()); };
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+const useStore = () => useSyncExternalStore(subscribe, () => ver, () => 0);
+const printStudents = (ids: string[]) => { if (ids.length) { printing = ids; emit(); } };
+
+export type PrintItem = { id: string; no: string; name: string; stat: string; text?: string; lines?: LogRow["lines"] };
+
+/** 인쇄할 때만 학생마다 A4 한 장을 그리고 window.print() */
+export function PrintSheets({ head, items }: { head: string; items: PrintItem[] }) {
+  useStore();
+  const ids = printing;
+  useEffect(() => {
+    if (!ids) return;
+    window.print();
+    printing = null;
+    emit();
+  }, [ids]);
+  if (!ids) return null;
+  const want = new Set(ids);
+  const today = new Date().toLocaleDateString("sv-SE");
+  // body 바로 아래 (앱 틀의 overflow · 위치에 끌려가지 않게)
+  return createPortal(
+    <div className="print-root hidden print:block">
+      <div>
+        {items.filter((x) => want.has(x.id)).map((x) => (
+          <div key={x.id} className="print-paper flex min-h-[297mm] w-[210mm] flex-col gap-3.5 bg-[#fff] p-[18mm] text-ink">
+            <p className="text-[11px] font-medium text-mute">{head}</p>
+            <div className="flex items-baseline gap-2.5 border-b-[1.5px] border-ink pb-3">
+              <h2 className="flex-1 text-[20px] font-bold">{x.no}번 {x.name}</h2>
+              <span className="text-[12px] font-medium text-sub">{x.stat}</span>
+            </div>
+            {x.lines ? x.lines.map((l, i) => (
+              <div key={i} className="grid grid-cols-[40px_minmax(0,1fr)] gap-3">
+                <span className="text-[12px] font-medium text-mute">{logDate(l.date)}</span>
+                <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.7]">{l.content}</p>
+              </div>
+            )) : <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.7]">{x.text || "아직 쓴 글이 없어요"}</p>}
+            <p className="mt-auto text-[9px] text-faint">속초고 쌤기부 · {today} 인쇄</p>
+          </div>
+        ))}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** 행 고르기 (선택 인쇄) */
+function PickBox({ id, name }: { id: string; name: string }) {
+  useStore();
+  return (
+    <input type="checkbox" checked={picks.has(id)} aria-label={`${name} 인쇄할 학생으로 고르기`}
+      onChange={(e) => { if (e.target.checked) picks.add(id); else picks.delete(id); emit(); }}
+      className="size-[18px] shrink-0 accent-key md:mt-1" />
+  );
+}
+
+/** 행 하나 인쇄 (학생 한 장) */
+function PrintOne({ id, disabled }: { id: string; disabled?: boolean }) {
+  return (
+    <button type="button" onClick={() => printStudents([id])} disabled={disabled}
+      className={cx("inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-control border px-2 text-[12px] font-bold md:h-8",
+        disabled ? "border-line bg-[#fff] text-faint" : "border-hair bg-[#fff] text-ink hover:bg-soft")}>인쇄</button>
+  );
+}
+
 type Excel = { kind: "modal"; scope: ScopeArg; who: TextsWho } | { kind: "link"; href: string } | null;
 
 /** 머리 [⧉ 모두 복사] [↓ 엑셀로 받기] — PC 흰 1px 32 · 모바일 머리 아래 반반 44 */
@@ -32,7 +104,10 @@ export function TextsActions({ tab, rows, logs, excel, disabled, mobile }: {
 }) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
+  useStore();
   const n = logs ? logs.length : rows?.length ?? 0;
+  const ids = (logs ?? rows ?? []).map((r) => r.id);
+  const picked = ids.filter((id) => picks.has(id));
   const copyAll = async () => {
     if (disabled || !n) return;
     try {
@@ -46,13 +121,16 @@ export function TextsActions({ tab, rows, logs, excel, disabled, mobile }: {
   const btn = cx("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-hair bg-[#fff] font-medium",
     mobile ? "h-11 flex-1 text-[15px]" : "h-8 px-3 text-[13px]", disabled ? "pointer-events-none text-faint" : "text-ink hover:bg-soft");
   return (
-    <div className={mobile ? "flex gap-2 md:hidden" : "hidden gap-2 md:flex"}>
+    <div className={mobile ? "grid grid-cols-2 gap-2 md:hidden" : "hidden gap-2 md:flex"}>
       <button type="button" onClick={copyAll} disabled={disabled} aria-disabled={disabled} className={btn}><Copy size={mobile ? 16 : 14} /> 모두 복사</button>
       {excel?.kind === "link" ? (
         <a href={excel.href} download aria-disabled={disabled} className={btn}><Download size={mobile ? 16 : 14} /> 엑셀로 받기</a>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)} disabled={disabled || !excel} className={btn}><Download size={mobile ? 16 : 14} /> 엑셀로 받기</button>
-      )}
+      ) : excel ? (
+        <button type="button" onClick={() => setOpen(true)} disabled={disabled} className={btn}><Download size={mobile ? 16 : 14} /> 엑셀로 받기</button>
+      ) : null}
+      <button type="button" onClick={() => printStudents(picked.length ? picked : ids)} disabled={disabled} className={btn}>
+        <Printer size={mobile ? 16 : 14} /> {picked.length ? `선택 ${picked.length}명 인쇄` : "전체 인쇄"}
+      </button>
       {excel?.kind === "modal" && <ImportButton scope={excel.scope} mobile={mobile} className={cx("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-hair bg-[#fff] font-medium text-ink hover:bg-soft", mobile ? "h-11 flex-1 text-[15px]" : "h-8 px-3 text-[13px]")} />}
       {excel?.kind === "modal" && <ExcelExport scope={excel.scope} open={open} onClose={() => setOpen(false)} defaultWho={excel.who} />}
       {toast.node}
@@ -175,8 +253,9 @@ function TextRowItem({ r, max, scope }: { r: TextRow & { href: string }; max: nu
   const go = <Link href={r.href} className="inline-flex shrink-0 items-center whitespace-nowrap text-[13px] font-bold text-key-strong">쓰러 가기 <ChevronRight size={14} /></Link>;
   return (
     <li className="border-b border-line px-4 py-4 last:border-b-0 md:px-5">
-      {/* PC: 번호 32 | 이름 72 | 글 전체 | 오른쪽 140 */}
-      <div className="hidden grid-cols-[32px_72px_minmax(0,1fr)_140px] gap-x-4 md:grid">
+      {/* PC: 고르기 18 | 번호 32 | 이름 72 | 글 전체 | 오른쪽 190 */}
+      <div className="hidden grid-cols-[18px_32px_72px_minmax(0,1fr)_190px] gap-x-4 md:grid">
+        <PickBox id={r.id} name={r.name} />
         <span className="pt-0.5 text-[13px] text-mute">{r.no}</span>
         <span className="truncate text-[15px] font-bold">{r.name}</span>
         {box || <p className={cx("whitespace-pre-wrap break-words text-[14px] leading-6", empty ? "text-mute" : "text-ink")}>{empty ? "아직 쓴 글이 없어요" : r.text}</p>}
@@ -184,6 +263,7 @@ function TextRowItem({ r, max, scope }: { r: TextRow & { href: string }; max: nu
           <div className="flex items-center gap-2">
             <span className={cx("text-[14px] font-bold", tone)}>{bytesLabel(r.bytes)}</span>
             {edit}
+            <PrintOne id={r.id} disabled={empty} />
             <CopyOne text={r.text} disabled={empty} />
           </div>
           <StatusChip s={r.status} />
@@ -193,12 +273,14 @@ function TextRowItem({ r, max, scope }: { r: TextRow & { href: string }; max: nu
       {/* 모바일: 번호 · 이름 · 칩 ↔ 바이트 · 복사 / 글 3줄 / 펼치기 */}
       <div className="flex flex-col gap-2 md:hidden">
         <div className="flex min-w-0 items-center gap-2">
+          <PickBox id={r.id} name={r.name} />
           <span className="shrink-0 text-[14px] text-mute">{r.no}</span>
           <span className="min-w-0 truncate text-[16px] font-bold">{r.name}</span>
           <StatusChip s={r.status} />
           <span className="flex-1" />
           <span className={cx("shrink-0 text-[14px] font-bold", tone)}>{bytesLabel(r.bytes)}</span>
           {edit}
+          <PrintOne id={r.id} disabled={empty} />
           <CopyOne text={r.text} disabled={empty} />
         </div>
         {empty ? (
@@ -245,21 +327,25 @@ function LogRowItem({ r }: { r: LogRow }) {
   const more = r.lines.length - 2;
   return (
     <li className="border-b border-line px-4 py-4 last:border-b-0 md:px-5">
-      <div className="hidden grid-cols-[32px_72px_minmax(0,1fr)_140px] gap-x-4 md:grid">
+      <div className="hidden grid-cols-[18px_32px_72px_minmax(0,1fr)_190px] gap-x-4 md:grid">
+        <PickBox id={r.id} name={r.name} />
         <span className="pt-0.5 text-[13px] text-mute">{r.no}</span>
         <span className="truncate text-[15px] font-bold">{r.name}</span>
         <LogLines lines={r.lines} />
         <div className="flex items-start justify-end gap-2">
           <span className="whitespace-nowrap pt-1 text-[14px] font-bold">{logStats(r.lines)}</span>
+          <PrintOne id={r.id} />
           <CopyOne text={logText(r.lines)} />
         </div>
       </div>
       <div className="flex flex-col gap-2 md:hidden">
         <div className="flex min-w-0 items-center gap-2">
+          <PickBox id={r.id} name={r.name} />
           <span className="shrink-0 text-[14px] text-mute">{r.no}</span>
           <span className="min-w-0 truncate text-[16px] font-bold">{r.name}</span>
           <span className="flex-1" />
           <span className="shrink-0 whitespace-nowrap text-[14px] font-bold">{logStats(r.lines)}</span>
+          <PrintOne id={r.id} />
           <CopyOne text={logText(r.lines)} />
         </div>
         <LogLines lines={open ? r.lines : r.lines.slice(0, 2)} />

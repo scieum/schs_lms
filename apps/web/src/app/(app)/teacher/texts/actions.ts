@@ -12,7 +12,7 @@ import { requireViewer } from "@/lib/server/viewer";
 export async function textsCopyLog(input: { tab: string; n: number }): Promise<void> {
   const v = await requireViewer();
   const tab = parseTextsTab(input?.tab);
-  if (!can(v, tab === "setuk" ? "setuk.write" : tab === "logs" ? "logs.write" : "record.write")) return;
+  if (!can(v, tab === "setuk" ? "setuk.write" : tab === "logs" ? "logs.write" : tab === "program" ? "homeroom.view" : "record.write")) return;
   const n = Math.max(0, Math.min(999, Math.floor(Number(input?.n) || 0)));
   await repo.audit(v.accountId, "texts.copy_all", `${TEXTS_TABS.find((t) => t.key === tab)!.label} n=${n}`);
 }

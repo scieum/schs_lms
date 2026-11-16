@@ -10,6 +10,7 @@ const row = (id: string, text: string, status: TextRow["status"]): TextRow => ({
 describe("parse", () => {
   it("탭 · 확정만 기본값", () => {
     expect(parseTextsTab("logs")).toBe("logs");
+    expect(parseTextsTab("program")).toBe("program");
     expect(parseTextsTab("x")).toBe("setuk");
     expect(parseTextsWho(undefined)).toBe("confirmed");
     expect(parseTextsWho("all")).toBe("all");
