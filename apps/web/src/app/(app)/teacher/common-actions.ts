@@ -8,7 +8,9 @@ import { seoulNow } from "@/lib/domain/night";
 import { schoolYear } from "@/lib/domain/curriculum";
 import type { Viewer } from "@/lib/domain/types";
 import { readEvidence, type EvidenceResult } from "@/lib/server/ai/read-evidence";
+import { matchImport } from "@/lib/domain/texts-import";
 import { resolveScope } from "@/lib/server/common-activity";
+import { readTemplateFile } from "@/lib/server/excel";
 import { peopleAround, takeEvidenceFile } from "@/lib/server/evidence-upload";
 import { repo } from "@/lib/server/repo";
 import { requireCan } from "@/lib/server/viewer";
@@ -76,6 +78,31 @@ export async function summarizeCommonFile(form: FormData): Promise<EvidenceResul
   const r = await readEvidence(file, { mode: "log", kind: `${t.r.kind} · ${t.a.name}`, people: peopleAround(t.student, await repo.listStudents()) });
   await repo.audit(t.v.accountId, "common.ai_file", `${t.r.ref.kind} ${t.student.pseudonymId}`);
   return r;
+}
+
+export type CommonExcelRead =
+  | { ok: true; texts: { studentId: string; text: string }[]; problems: { line: number; studentNo: string; name: string; problem: string }[] }
+  | { ok: false; error: string };
+
+/**
+ * 엑셀로 (N87): 누가기록_양식.xlsx 를 읽어 이 활동 학생과 맞춰 보기만 (저장 안 함, AI 없음).
+ * 저장은 학생마다 saveCommonPiece 그대로 — 권한 · 중복 · 길이 검사를 다시 거친다.
+ */
+export async function readCommonExcel(form: FormData): Promise<CommonExcelRead> {
+  const a = await repo.getCommonActivity(String(form.get("activityId") ?? ""));
+  const v = a ? await viewerFor(a.scope) : null;
+  const r = a && v ? await resolveScope(v, a.scope) : null;
+  if (!a || !r) return { ok: false, error: NO };
+  const t = await readTemplateFile(form.get("file"), "common");
+  if ("error" in t) return { ok: false, error: t.error };
+  const done = new Set((await repo.listCommonActivityPieces([a.id])).map((x) => x.studentId));
+  const room = PIECE_MAX - a.name.length - 3;
+  const rows = matchImport(t.body, r.students.map((s) => ({ id: s.id, studentNo: s.studentNo, name: s.name })), new Map(), Infinity)
+    .map((x) => ({ ...x, problem: x.problem ?? (done.has(x.studentId!) ? "이미 조각이 있어요" : x.text.length > room ? `${room}자까지예요` : null) }));
+  const texts = rows.filter((x) => !x.problem).map((x) => ({ studentId: x.studentId!, text: x.text }));
+  if (!rows.length) return { ok: false, error: "넣을 글이 없어요 · '누가기록' 칸에 붙여 넣어 주세요" };
+  await repo.audit(v!.accountId, "common.excel", `${r.ref.kind} ${a.name} n=${texts.length}`);
+  return { ok: true, texts, problems: rows.filter((x) => x.problem).map((x) => ({ line: x.line, studentNo: x.studentNo, name: x.name, problem: x.problem! })) };
 }
 
 const SaveSchema = z.object({

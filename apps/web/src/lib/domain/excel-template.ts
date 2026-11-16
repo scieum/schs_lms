@@ -4,7 +4,7 @@
 // 제목 줄을 위쪽 몇 줄 안에서 찾는다.
 // 파일 열기(exceljs)는 lib/server/excel.ts, 여기는 순수 함수만.
 
-export type TemplateKind = "register" | "list" | "teacher" | "lesson" | "external" | "records";
+export type TemplateKind = "register" | "list" | "teacher" | "lesson" | "external" | "records" | "common";
 
 export interface TemplateSpec {
   /** 내려받는 파일 이름 */
@@ -88,6 +88,14 @@ export const TEMPLATES: Record<TemplateKind, TemplateSpec> = {
     widths: [64, 64, 300],
     examples: [["20301", "학생A", "운동 법칙 단원에서 빗면 실험을 설계하여 …"], ["20302", "학생B", ""]],
     guide: ["학번·이름은 그 반 학생으로 채워져 있어요 · 바꾸지 마세요", "'생기부 글' 칸에 갖고 있던 글을 붙여 넣어요 · 한 칸에 한 학생 · 줄바꿈은 한 문단으로 합쳐요", "글이 빈 줄은 건너뛰어요 · 올리면 임시 저장(새 버전)으로 들어가고 확정은 글 짓기에서 해요"],
+  },
+  // 공통 활동 · 엑셀로 (N87): 그 활동 학생이 채워진 양식에 써 둔 누가기록을 붙여 넣는다 → 학생마다 "[활동명] …" 조각. AI 없음
+  common: {
+    file: "누가기록_양식.xlsx",
+    columns: ["학번", "이름", "누가기록"],
+    widths: [64, 64, 300],
+    examples: [["20301", "학생A", "학급 자치 회의에서 서기를 맡아 회의 내용을 정리하고 …"], ["20302", "학생B", ""]],
+    guide: ["학번·이름은 그 활동 학생으로 채워져 있어요 · 바꾸지 마세요", "'누가기록' 칸에 써 둔 기록을 붙여 넣어요 · 모두 같은 글이면 첫 칸에 쓰고 아래로 채우기(Ctrl+D)", "글이 빈 줄은 건너뛰어요 · 앞에 [활동명]이 자동으로 붙어요 · 이미 조각이 있는 학생은 건너뛰어요"],
   },
 };
 

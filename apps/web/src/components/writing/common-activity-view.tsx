@@ -6,7 +6,7 @@ import { ChevronDown, FileUp, Paperclip, Sparkles, X } from "lucide-react";
 import { Button, Tag, cx } from "@/components/ui";
 import { prepareUpload } from "@/lib/client/shrink-upload";
 import { matchFile, type Matchable } from "@/lib/domain/common-activity";
-import { saveCommonPiece, summarizeCommonFile } from "@/app/(app)/teacher/common-actions";
+import { readCommonExcel, saveCommonPiece, summarizeCommonFile } from "@/app/(app)/teacher/common-actions";
 import { ACCEPT } from "./evidence-files";
 import { PdfSplitDialog } from "./pdf-split-dialog";
 
@@ -15,8 +15,10 @@ import { PdfSplitDialog } from "./pdf-split-dialog";
 // 올리는 방식 (N64): 각각 따로(파일 이름으로 맞춤) | 합본 나누기(PDF 하나 → 번호순 · 페이지 지정 → 학생 칸에 붙음) | 모두에게 하나(한 번 읽고 같은 조각을 모든 학생에게).
 
 type Up = { key: string; file: File; studentId: string | null };
-type Mode = "each" | "split" | "all";
-const MODES: [Mode, string][] = [["each", "각각 따로"], ["split", "합본 나누기"], ["all", "모두에게 하나"]];
+// 엑셀로 (N87): 누가기록_양식.xlsx(학번 · 이름 · 누가기록) → 학생 칸에 "엑셀 글" → AI 없이 그 글이 그대로 "[활동명] …" 조각.
+type Mode = "each" | "split" | "all" | "excel";
+const MODES: [Mode, string][] = [["each", "각각 따로"], ["split", "합본 나누기"], ["all", "모두에게 하나"], ["excel", "엑셀로"]];
+type Excel = { name: string; texts: Map<string, string>; problems: { line: number; studentNo: string; name: string; problem: string }[] };
 type Status = "대기" | "만드는 중" | "조각 만듦" | "실패";
 const SHOWN = 8;
 const STATUS_CHIP: Record<Status, string> = {
@@ -77,9 +79,14 @@ export function CommonActivityView({ activity, students, made, label }: {
   const [shared, setShared] = useState<File | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
   const sharedInput = useRef<HTMLInputElement>(null);
-  const busy = !!progress && progress.done < progress.total;
+  const excelInput = useRef<HTMLInputElement>(null);
+  const [excel, setExcel] = useState<Excel | null>(null);
+  const [excelMsg, setExcelMsg] = useState("");
+  const [reading, setReading] = useState(false);
+  const busy = (!!progress && progress.done < progress.total) || reading;
   // 모두에게 하나: 파일 하나가 아직 조각 없는 모든 학생 몫
   const toAll = mode === "all" && !!shared;
+  const toExcel = mode === "excel" && !!excel;
 
   const byStudent = useMemo(() => {
     const m = new Map<string, Up[]>();
@@ -89,11 +96,26 @@ export function CommonActivityView({ activity, students, made, label }: {
   const unknown = ups.filter((u) => !u.studentId);
   const matched = students.filter((s) => byStudent.has(s.id)).length;
   const counts = { matched, missing: students.length - matched, unknown: unknown.length };
-  const pending = toAll ? students.filter((s) => !done.has(s.id)) : students.filter((s) => byStudent.has(s.id) && !done.has(s.id));
-  const pendingFiles = toAll ? 1 : pending.reduce((n, s) => n + (byStudent.get(s.id)?.length ?? 0), 0);
+  const pending = toAll ? students.filter((s) => !done.has(s.id))
+    : toExcel ? students.filter((s) => excel.texts.has(s.id) && !done.has(s.id))
+    : students.filter((s) => byStudent.has(s.id) && !done.has(s.id));
+  const pendingFiles = toAll ? 1 : toExcel ? pending.length : pending.reduce((n, s) => n + (byStudent.get(s.id)?.length ?? 0), 0);
 
   const status = (id: string): Status | null =>
-    done.has(id) ? "조각 만듦" : running.has(id) ? "만드는 중" : failed.has(id) ? "실패" : byStudent.has(id) || toAll ? "대기" : null;
+    done.has(id) ? "조각 만듦" : running.has(id) ? "만드는 중" : failed.has(id) ? "실패" : (toExcel ? excel.texts.has(id) : byStudent.has(id) || toAll) ? "대기" : null;
+
+  const readExcel = async (f: File | undefined) => {
+    if (!f) return;
+    setReading(true);
+    setExcelMsg("");
+    const fd = new FormData();
+    fd.set("activityId", activity.id);
+    fd.set("file", f);
+    const r = await readCommonExcel(fd).catch(() => ({ ok: false as const, error: "엑셀을 읽지 못했어요" }));
+    setReading(false);
+    if (!r.ok) return setExcelMsg(r.error);
+    setExcel({ name: f.name, texts: new Map(r.texts.map((x) => [x.studentId, x.text])), problems: r.problems });
+  };
 
   const add = (files: FileList | null) => {
     if (!files?.length) return;
@@ -154,6 +176,10 @@ export function CommonActivityView({ activity, students, made, label }: {
   const run = async () => {
     if (toAll) return runAll(shared!);
     const queue = pending.map((s) => ({ id: s.id, files: byStudent.get(s.id) ?? [] }));
+    // 엑셀 글은 읽을 것 없이 그대로 조각으로 (서버가 권한 · 중복 · 길이를 다시 본다)
+    const one = toExcel
+      ? (id: string) => saveCommonPiece({ activityId: activity.id, studentId: id, text: excel.texts.get(id) ?? "", fileCount: 0 }).then((r) => r.error ?? null)
+      : (id: string, files: Up[]) => makeOne(id, files);
     if (!queue.length) return;
     setFailed(new Map());
     setProgress({ total: queue.length, done: 0, made: 0 });
@@ -163,7 +189,7 @@ export function CommonActivityView({ activity, students, made, label }: {
       while (i < queue.length) {
         const q = queue[i++];
         setRunning((s) => new Set(s).add(q.id));
-        const err = await makeOne(q.id, q.files).catch(() => "만들지 못했어요");
+        const err = await one(q.id, q.files).catch(() => "만들지 못했어요");
         setRunning((s) => { const n = new Set(s); n.delete(q.id); return n; });
         if (err) setFailed((m) => new Map(m).set(q.id, err));
         else setDone((s) => new Set(s).add(q.id));
@@ -183,7 +209,7 @@ export function CommonActivityView({ activity, students, made, label }: {
       <section className="surface order-3 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-6" aria-label="학생 자료">
         <div className="hidden items-center gap-2 md:flex">
           <h2 className="min-w-0 flex-1 text-[17px] font-bold">학생 자료 <span className="font-normal text-mute">{students.length}명</span></h2>
-          <Chips {...counts} />
+          {mode !== "excel" && <Chips {...counts} />}
         </div>
         {students.length === 0 ? (
           <p className="rounded-inner bg-bg py-6 text-center text-[13px] text-mute">이 범위에 학생이 없어요</p>
@@ -206,6 +232,7 @@ export function CommonActivityView({ activity, students, made, label }: {
                     </span>
                     <span className="flex min-w-0 flex-wrap gap-1">
                       {toAll && !done.has(s.id) ? <FileChip name={`모두 · ${shared!.name}`} />
+                        : toExcel ? (excel.texts.has(s.id) && !done.has(s.id) ? <FileChip name="엑셀 글" /> : <span className="text-[13px] text-faint">{done.has(s.id) ? "" : "없음"}</span>)
                         : files.length ? files.map((u) => <FileChip key={u.key} name={u.file.name} onRemove={busy ? undefined : () => remove(u.key)} />)
                         : <span className="text-[13px] text-faint">{done.has(s.id) ? "" : <><span className="md:hidden">자료 없음</span><span className="hidden md:inline">없음</span></>}</span>}
                     </span>
@@ -228,13 +255,42 @@ export function CommonActivityView({ activity, students, made, label }: {
       {/* 자료 올리기 */}
       <section className="surface order-2 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="자료 올리기">
         <h2 className="hidden text-[15px] font-bold md:block">자료 올리기</h2>
-        <div className="flex gap-1 rounded-inner bg-soft p-1" role="tablist" aria-label="올리는 방식">
+        <div className="flex gap-1 overflow-x-auto rounded-inner bg-soft p-1" role="tablist" aria-label="올리는 방식">
           {MODES.map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k} disabled={busy} onClick={() => setMode(k)}
-              className={cx("h-8 flex-1 whitespace-nowrap rounded-control text-[13px]", mode === k ? "border border-line bg-[#fff] font-bold" : "font-medium text-mute")}>{l}</button>
+              className={cx("h-8 flex-1 whitespace-nowrap rounded-control px-1.5 text-[12px]", mode === k ? "border border-line bg-[#fff] font-bold" : "font-medium text-mute")}>{l}</button>
           ))}
         </div>
-        {mode === "all" ? (
+        {mode === "excel" ? (
+          <>
+            {excel ? (
+              <>
+                <span className="flex"><FileChip name={excel.name} onRemove={busy ? undefined : () => setExcel(null)} /></span>
+                <span className="flex flex-wrap gap-1.5">
+                  <span className="rounded-chip bg-ok-soft px-1.5 py-0.5 text-[12px] font-bold text-ok">넣을 글 {excel.texts.size}명</span>
+                  {excel.problems.length > 0 && <span className="rounded-chip bg-wait-soft px-1.5 py-0.5 text-[12px] font-bold text-[#9A6400]">못 넣음 {excel.problems.length}줄</span>}
+                </span>
+                {excel.problems.length > 0 && (
+                  <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-inner bg-bg px-3 py-2.5 text-[12px] text-sub">
+                    {excel.problems.map((p) => <li key={p.line}>{p.line}줄 {[p.studentNo, p.name].filter(Boolean).join(" ")} · {p.problem}</li>)}
+                  </ul>
+                )}
+                <p className="text-[12px] text-mute">학생 칸에 &quot;엑셀 글&quot;이 붙어요 · [조각 한꺼번에 만들기]를 누르면 AI 없이 그대로 조각이 돼요</p>
+              </>
+            ) : (
+              <>
+                <UploadBox disabled={busy} onClick={() => excelInput.current?.click()} title={reading ? "읽는 중…" : "채운 누가기록 양식 올리기"} sub="양식의 누가기록 칸을 채워 올려요" />
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 text-[12px] text-mute">모두 같은 글이면 첫 칸에 쓰고 아래로 채우기</p>
+                  <a href={`/teacher/common-template?a=${activity.id}`} className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-control border border-line bg-[#fff] px-3 text-[13px] font-bold">양식 받기</a>
+                </div>
+              </>
+            )}
+            {excelMsg && <p className="text-[13px] text-bad" role="alert">{excelMsg}</p>}
+            <input ref={excelInput} type="file" accept=".xlsx" className="sr-only" aria-label="누가기록 양식"
+              onChange={(e) => { void readExcel(e.target.files?.[0]); e.target.value = ""; }} />
+          </>
+        ) : mode === "all" ? (
           shared ? (
             <div className="flex items-center gap-2 rounded-inner bg-bg px-3 py-2.5">
               <FileChip name={shared.name} onRemove={busy ? undefined : () => setShared(null)} />
@@ -252,8 +308,8 @@ export function CommonActivityView({ activity, students, made, label }: {
           onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         <input ref={sharedInput} type="file" accept={ACCEPT} className="sr-only" aria-label="모두에게 줄 자료"
           onChange={(e) => { setShared(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-        {!toAll && <span className="md:hidden"><Chips {...counts} /></span>}
-        {!toAll && ups.length > 0 && <p className="hidden text-[12px] text-mute md:block">파일 {ups.length}개 · 맞춤 {ups.length - unknown.length} · 모름 {unknown.length}</p>}
+        {!toAll && mode !== "excel" && <span className="md:hidden"><Chips {...counts} /></span>}
+        {!toAll && mode !== "excel" && ups.length > 0 && <p className="hidden text-[12px] text-mute md:block">파일 {ups.length}개 · 맞춤 {ups.length - unknown.length} · 모름 {unknown.length}</p>}
         {splitOpen && (
           <PdfSplitDialog students={students.map((s) => ({ id: s.id, no: s.studentNo, name: s.name }))} onClose={() => setSplitOpen(false)}
             confirm={(n) => `${n}명 칸에 붙이기`} note="나눈 파일은 학생 칸에 붙어요 · [조각 한꺼번에 만들기]를 누르면 AI가 읽어요"
@@ -268,7 +324,7 @@ export function CommonActivityView({ activity, students, made, label }: {
       </section>
 
       {/* 누구 것인지 모름 */}
-      {unknown.length > 0 && !toAll && (
+      {unknown.length > 0 && !toAll && mode !== "excel" && (
         <section className="surface order-4 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="누구 것인지 모름">
           <h2 className="text-[15px] font-bold">누구 것인지 모름 <span className="font-normal text-mute">{unknown.length}</span></h2>
           {unknown.map((u) => (
@@ -290,7 +346,7 @@ export function CommonActivityView({ activity, students, made, label }: {
       {/* 조각 한꺼번에 만들기 (모바일 맨 위) */}
       <section className="surface order-1 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="조각 한꺼번에 만들기">
         <div className="flex items-center gap-2">
-          <Tag tone={label === "AI" ? "bg-new-soft text-new" : "bg-key-soft text-key-strong"}>{label}</Tag>
+          <Tag tone={label === "AI" && !toExcel ? "bg-new-soft text-new" : "bg-key-soft text-key-strong"}>{toExcel ? "자동" : label}</Tag>
           <h2 className="text-[15px] font-bold">조각 한꺼번에 만들기</h2>
         </div>
         {progress ? (
@@ -314,8 +370,8 @@ export function CommonActivityView({ activity, students, made, label }: {
           </>
         ) : (
           <>
-            <p className="text-[13px] font-medium text-sub">자료 {pendingFiles}개 → 조각 {pending.length}개</p>
-            <p className="truncate rounded-inner bg-bg px-3 py-2.5 text-[13px] text-sub">[{activity.name}] {activity.description || "학생 자료로 한두 문장"} …</p>
+            <p className="text-[13px] font-medium text-sub">{toExcel ? "엑셀 글" : "자료"} {pendingFiles}개 → 조각 {pending.length}개</p>
+            <p className="truncate rounded-inner bg-bg px-3 py-2.5 text-[13px] text-sub">[{activity.name}] {(toExcel && pending[0] ? excel.texts.get(pending[0].id) : null) ?? (activity.description || "학생 자료로 한두 문장")} …</p>
             <Button type="button" disabled={!pending.length} onClick={run} className="h-11 w-full disabled:bg-key disabled:opacity-40">
               <Sparkles size={14} /> 조각 한꺼번에 만들기
             </Button>
