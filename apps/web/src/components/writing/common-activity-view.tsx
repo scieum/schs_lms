@@ -81,6 +81,8 @@ export function CommonActivityView({ activity, students, made, label }: {
   const sharedInput = useRef<HTMLInputElement>(null);
   const excelInput = useRef<HTMLInputElement>(null);
   const [excel, setExcel] = useState<Excel | null>(null);
+  // 엑셀은 파일마다 따로 (같은 활동에 루브릭이 다른 엑셀을 또 올릴 수 있다)
+  const [excelDone, setExcelDone] = useState<Set<string>>(new Set());
   const [excelMsg, setExcelMsg] = useState("");
   const [reading, setReading] = useState(false);
   const busy = (!!progress && progress.done < progress.total) || reading;
@@ -97,12 +99,12 @@ export function CommonActivityView({ activity, students, made, label }: {
   const matched = students.filter((s) => byStudent.has(s.id)).length;
   const counts = { matched, missing: students.length - matched, unknown: unknown.length };
   const pending = toAll ? students.filter((s) => !done.has(s.id))
-    : toExcel ? students.filter((s) => excel.texts.has(s.id) && !done.has(s.id))
+    : toExcel ? students.filter((s) => excel.texts.has(s.id) && !excelDone.has(s.id))
     : students.filter((s) => byStudent.has(s.id) && !done.has(s.id));
   const pendingFiles = toAll ? 1 : toExcel ? pending.length : pending.reduce((n, s) => n + (byStudent.get(s.id)?.length ?? 0), 0);
 
   const status = (id: string): Status | null =>
-    done.has(id) ? "조각 만듦" : running.has(id) ? "만드는 중" : failed.has(id) ? "실패" : (toExcel ? excel.texts.has(id) : byStudent.has(id) || toAll) ? "대기" : null;
+    (toExcel ? excelDone : done).has(id) ? "조각 만듦" : running.has(id) ? "만드는 중" : failed.has(id) ? "실패" : (toExcel ? excel.texts.has(id) : byStudent.has(id) || toAll) ? "대기" : null;
 
   const readExcel = async (f: File | undefined) => {
     if (!f) return;
@@ -115,6 +117,8 @@ export function CommonActivityView({ activity, students, made, label }: {
     setReading(false);
     if (!r.ok) return setExcelMsg(r.error);
     setExcel({ name: f.name, texts: new Map(r.texts.map((x) => [x.studentId, x.text])), problems: r.problems });
+    setExcelDone(new Set());
+    setProgress(null);
   };
 
   const add = (files: FileList | null) => {
@@ -192,7 +196,10 @@ export function CommonActivityView({ activity, students, made, label }: {
         const err = await one(q.id, q.files).catch(() => "만들지 못했어요");
         setRunning((s) => { const n = new Set(s); n.delete(q.id); return n; });
         if (err) setFailed((m) => new Map(m).set(q.id, err));
-        else setDone((s) => new Set(s).add(q.id));
+        else {
+          setDone((s) => new Set(s).add(q.id));
+          if (toExcel) setExcelDone((s) => new Set(s).add(q.id));
+        }
         setProgress((p) => p && { ...p, done: p.done + 1, made: p.made + (err ? 0 : 1) });
       }
     };
@@ -232,7 +239,7 @@ export function CommonActivityView({ activity, students, made, label }: {
                     </span>
                     <span className="flex min-w-0 flex-wrap gap-1">
                       {toAll && !done.has(s.id) ? <FileChip name={`모두 · ${shared!.name}`} />
-                        : toExcel ? (excel.texts.has(s.id) && !done.has(s.id) ? <FileChip name="엑셀 글" /> : <span className="text-[13px] text-faint">{done.has(s.id) ? "" : "없음"}</span>)
+                        : toExcel ? (excel.texts.has(s.id) && !excelDone.has(s.id) ? <FileChip name="엑셀 글" /> : <span className="text-[13px] text-faint">{excelDone.has(s.id) ? "" : "없음"}</span>)
                         : files.length ? files.map((u) => <FileChip key={u.key} name={u.file.name} onRemove={busy ? undefined : () => remove(u.key)} />)
                         : <span className="text-[13px] text-faint">{done.has(s.id) ? "" : <><span className="md:hidden">자료 없음</span><span className="hidden md:inline">없음</span></>}</span>}
                     </span>

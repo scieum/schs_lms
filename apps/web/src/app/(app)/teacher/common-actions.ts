@@ -95,15 +95,19 @@ export async function readCommonExcel(form: FormData): Promise<CommonExcelRead> 
   if (!a || !r) return { ok: false, error: NO };
   const t = await readTemplateFile(form.get("file"), "common");
   if ("error" in t) return { ok: false, error: t.error };
-  const done = new Set((await repo.listCommonActivityPieces([a.id])).map((x) => x.studentId));
+  // 같은 활동에 엑셀을 여러 번(루브릭이 다른 평가 기록) 올려도 된다 · 같은 학생에 같은 글만 막는다
+  const done = new Set((await repo.listCommonActivityPieces([a.id])).map((x) => `${x.studentId}|${x.content}`));
   const room = PIECE_MAX - a.name.length - 3;
   const rows = matchImport(t.body, r.students.map((s) => ({ id: s.id, studentNo: s.studentNo, name: s.name })), new Map(), Infinity)
-    .map((x) => ({ ...x, problem: x.problem ?? (done.has(x.studentId!) ? "이미 조각이 있어요" : x.text.length > room ? `${room}자까지예요` : null) }));
+    .map((x) => ({ ...x, problem: x.problem ?? (done.has(`${x.studentId}|${pieceText(a.name, x.text)}`) ? "같은 글이 이미 있어요" : x.text.length > room ? `${room}자까지예요` : null) }));
   const texts = rows.filter((x) => !x.problem).map((x) => ({ studentId: x.studentId!, text: x.text }));
   if (!rows.length) return { ok: false, error: "넣을 글이 없어요 · '누가기록' 칸에 붙여 넣어 주세요" };
   await repo.audit(v!.accountId, "common.excel", `${r.ref.kind} ${a.name} n=${texts.length}`);
   return { ok: true, texts, problems: rows.filter((x) => x.problem).map((x) => ({ line: x.line, studentNo: x.studentNo, name: x.name, problem: x.problem! })) };
 }
+
+/** 저장되는 조각 글 그대로 (중복 비교도 이것으로) */
+const pieceText = (name: string, text: string) => withActivity(name, text.replace(/\s+/g, " ")).slice(0, PIECE_MAX);
 
 const SaveSchema = z.object({
   activityId: z.string().min(1),
@@ -121,9 +125,9 @@ export async function saveCommonPiece(input: z.input<typeof SaveSchema>): Promis
   if (!p.success) return { error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
   const t = await activityTarget(p.data.activityId, p.data.studentId);
   if (!t) return { error: NO };
+  const text = pieceText(t.a.name, p.data.text);
   const done = await repo.listCommonActivityPieces([t.a.id]);
-  if (done.some((x) => x.studentId === t.student.id)) return { error: "이미 조각을 만들었어요" };
-  const text = withActivity(t.a.name, p.data.text.replace(/\s+/g, " ")).slice(0, PIECE_MAX);
+  if (done.some((x) => x.studentId === t.student.id && x.content === text)) return { error: "같은 글이 이미 있어요" };
   if (text.length < PIECE_MIN + t.a.name.length + 3) return { error: "자료에서 글을 찾지 못했어요" };
 
   const ref = t.r.ref;
