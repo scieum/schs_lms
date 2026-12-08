@@ -6,7 +6,7 @@ const ask = (over: Partial<QnaPost>): QnaPost => ({ ...SEED_QNA[0], id: "x", ans
 
 describe("문의 게시판", () => {
   it("처음 문답 · 운영 SQL(0035 · seed_qna_*.sql)에도 같은 글", () => {
-    expect(SEED_QNA).toHaveLength(4);
+    expect(SEED_QNA).toHaveLength(5);
     const dir = new URL("../../../supabase/", import.meta.url);
     const sql = [readFileSync(new URL("migrations/0035_qna.sql", dir), "utf8"),
       ...readdirSync(dir).filter((f) => /^seed_qna_.*\.sql$/.test(f)).map((f) => readFileSync(new URL(f, dir), "utf8"))].join("\n");
