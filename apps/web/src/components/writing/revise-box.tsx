@@ -134,7 +134,7 @@ export function ReviseBox({ kind, text, unit, limit, band, run, onApply, small =
         <span className={cx("whitespace-nowrap font-bold", small ? "text-[13px]" : "text-[14px]")}>AI에게 고쳐 달라고 하기</span>
         <span className="ml-auto">{history.length > 0 || sent > 0 ? undoLine : band && <span className="whitespace-nowrap text-[12px] font-medium tabular-nums text-mute">{band} 유지</span>}</span>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="빠른 요청">
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="빠른 요청">
         {chips.map((c) => {
           const on = picked.includes(c);
           return (

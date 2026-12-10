@@ -190,7 +190,7 @@ const ReviseSchema = FitSchema.extend({
   part: z.object({ start: z.number().int().min(0), end: z.number().int().min(1) }).optional(),
 }).refine((d) => d.part || d.request, { message: "고칠 점을 적어 주세요" });
 /** 조각별 쓰기 분량 (목표 ± 오차 · 내 스타일) */
-const PieceFitSchema = z.object({ unit: z.enum(["bytes", "chars"]), max: z.number().int().min(1), tol: z.number().int().min(0).max(300).optional(), style: z.boolean().optional() });
+const PieceFitSchema = z.object({ unit: z.enum(["bytes", "chars"]), max: z.number().int().min(1), tol: z.number().int().min(0).max(300).optional(), style: z.boolean().optional(), level: z.string().nullish() });
 const setukGate = (d: { unit: "bytes" | "chars"; max: number; tol?: number }) => gateBand({ unit: d.unit, target: d.max, tol: d.tol, limit: neisMax("세특", d.unit) });
 const toDraft = (r: { text: string; sample: boolean; notice?: string; gate?: GateResult }): AiDraftResult =>
   r.text ? { ok: true, text: r.text, sample: r.sample, notice: r.notice, gate: r.gate } : { ok: false, error: r.notice ?? "만들지 못했어요. 직접 고쳐 주세요" };
@@ -544,7 +544,7 @@ export async function writeSetukSentence(input: { courseId: string; studentId: s
   if (!piece) return { ok: false, error: "조각을 찾지 못했어요 · 새로 고침 해 주세요" };
   // 조각별 쓰기 (2026-12-10 사용자): 목표 분량 · 내 스타일을 정하면 한 번에 쓰기와 같은 방식(분량 게이트)으로 이 조각만 쓴다
   const r = f?.data
-    ? await mergeRecord({ kind: "세특", context: t.course.subject, student: t.student, pieces: [piece], range: fitRange(resolveLength("세특", { unit: f.data.unit, max: f.data.max })), tone: f.data.style ? styleTone(await repo.getWritingStyle(t.v.accountId, "세특")) : "", level: null, keepOrder: true, gate: setukGate(f.data), limit: neisMax("세특", f.data.unit) })
+    ? await mergeRecord({ kind: "세특", context: t.course.subject, student: t.student, pieces: [piece], range: fitRange(resolveLength("세특", { unit: f.data.unit, max: f.data.max })), tone: (await toneFor(f.data.level)) + (f.data.style ? styleTone(await repo.getWritingStyle(t.v.accountId, "세특")) : ""), level: await levelFor(f.data.level), keepOrder: true, gate: setukGate(f.data), limit: neisMax("세특", f.data.unit) })
     : await pieceSentence({ kind: "세특", context: t.course.subject, student: t.student, piece });
   await repo.audit(t.v.accountId, "setuk.piece_sentence", `${t.course.subject} ${t.student.pseudonymId}`);
   if (!r.text) return { ok: false, error: r.notice ?? "문장을 쓰지 못했어요" };

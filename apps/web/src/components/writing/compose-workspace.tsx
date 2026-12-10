@@ -87,7 +87,7 @@ type SentenceOut = { ok: true; sentence: PieceSentence | null; sample?: boolean;
 export type SentenceAdapter = {
   list: () => Promise<PieceSentence[]>;
   /** fit: 조각별 쓰기 목표 분량 · 오차 · 내 스타일 (없으면 조각 길이에 맞춰) */
-  write: (pieceKey: string, fit?: { unit: LengthUnit; max: number; tol: number; style: boolean }) => Promise<SentenceOut>;
+  write: (pieceKey: string, fit?: { unit: LengthUnit; max: number; tol: number; style: boolean; level?: string | null }) => Promise<SentenceOut>;
   save: (pieceKey: string, content: string) => Promise<SentenceOut>;
   join: (keys: string[], unit: LengthUnit, max: number, tol: number) => Promise<AiDraftResult>;
 };
@@ -263,7 +263,8 @@ export function ComposeWorkspace({
   const pieceStep = unit === "bytes" ? 100 : 10;
   const pieceMax = Math.min(limit, Math.max(1, ownPiece ?? (Number(storedPiece) || Math.max(pieceStep, Math.round(limit / 3 / pieceStep) * pieceStep))));
   const pickPiece = (v: number) => { setOwnPiece(v); try { localStorage.setItem(pk, String(v)); } catch { /* 이번에만 */ } };
-  const pieceBand = bandText(gateBand({ unit, target: pieceMax, tol, limit }), unit);
+  const pieceGate = gateBand({ unit, target: pieceMax, tol, limit });
+  const pieceBand = bandText(pieceGate, unit);
 
   // ---------- 내 스타일 (N58) ----------
   const styleArea = styleAreaOf(adapter.gateScope);
@@ -344,7 +345,7 @@ export function ComposeWorkspace({
   const mark = (key: string, on: boolean) => setWritingIds((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n; });
   const writeSentence = async (key: string) => {
     mark(key, true);
-    const r = await adapter.sentences.write(key, { unit, max: pieceMax, tol, style: my.on }).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
+    const r = await adapter.sentences.write(key, { unit, max: pieceMax, tol, style: my.on, level }).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
     mark(key, false);
     if (!r.ok) { setError(r.error); return; }
     const before = sentOf(key).trim();
@@ -380,6 +381,19 @@ export function ComposeWorkspace({
   const focusAt = Math.max(0, picked.findIndex((p) => p.id === focusId));
   const focus = picked[focusAt];
   const writeOne = (id: string) => { setFocusId(id); setMode("write"); };
+  // 조각별 쓰기에도 한 번에 쓰기 도구를 그대로 (2026-12-10 사용자): 기재 검사 · 수정 요청 · 다른 버전 · 성취수준 · 기재요령
+  const pieceText = focus ? sentOf(focus.id) : "";
+  const setPieceText = (v: string) => { if (focus) typeSentence(focus.id, v); };
+  const pieceRange = { unit, max: pieceGate.hi, min: pieceGate.lo, capped: false };
+  const pc = useBodyChecks({ text: pieceText, setText: setPieceText, range: pieceRange, who, context: adapter.subject });
+  const [pieceVariants, setPieceVariants] = useState(false);
+  const [pieceLevelOpen, setPieceLevelOpen] = useState(false);
+  // 왼쪽에서 조각을 고르면 바로 그 조각 글로 (조각별 쓰기)
+  const pickPieces = (s: Set<string>) => {
+    const added = [...s].find((id) => !selected.has(id));
+    setSelected(s);
+    if (added && mode === "write") setFocusId(added);
+  };
   const joinRun = () => {
     if (!joinable.length || busy) return;
     const id = ++req.current;
@@ -598,8 +612,45 @@ export function ComposeWorkspace({
               prev={prevs[focus.id]}
               onRestore={() => { const b = prevs[focus.id]; setPrevs((cur) => { const n = { ...cur }; delete n[focus.id]; return n; }); if (b) typeSentence(focus.id, b); }}
               onWrite={() => void writeSentence(focus.id)}
-              onSave={() => saveSentence(focus.id, sentOf(focus.id))} />
+              onSave={() => saveSentence(focus.id, sentOf(focus.id))}
+              tools={
+                <div className="flex flex-col gap-2">
+                  <div className="-mx-1 overflow-x-auto px-1 [scrollbar-width:none]">
+                    <div className="flex w-max items-center gap-1.5 rounded-control bg-bg px-2 py-1 md:w-auto md:flex-wrap">
+                      <span className="shrink-0 px-1 text-[12px] font-bold text-mute">도구</span>
+                      {pieceText.trim() && <VariantsToggle on={pieceVariants} onClick={() => setPieceVariants(!pieceVariants)} />}
+                      {lv && adapter.group === "setuk" && (
+                        <button type="button" onClick={() => setPieceLevelOpen(!pieceLevelOpen)} aria-expanded={pieceLevelOpen}
+                          className={cx("inline-flex h-[30px] shrink-0 items-center gap-1 whitespace-nowrap rounded-chip px-2 text-[13px] font-medium", pieceLevelOpen ? "bg-key-soft text-key-strong" : "text-sub hover:bg-soft")}>
+                          성취수준 <b className="font-bold">{level ?? "안 고름"}</b>
+                        </button>
+                      )}
+                      <GuideBookButton area={adapter.guideArea} />
+                    </div>
+                  </div>
+                  {pieceLevelOpen && lv && <LevelPicker scale={lv.scale} value={level} onChange={(l) => { void lv.set([{ studentId: current, level: l }]); }} />}
+                  {pieceVariants && pieceText.trim() && (
+                    <VariantsPanel unit={unit} max={pieceMax} onClose={() => setPieceVariants(false)}
+                      run={(m) => adapter.variants(pieceText, m, unit, pieceMax)}
+                      onPick={(t) => { setPieceVariants(false); pc.replace(t, "이 조각 글을 바꿨어요"); }} />
+                  )}
+                </div>
+              } />
           </ul>
+          {pieceText.trim() && (
+            <>
+              <ReviseBox kind={adapter.reviseKind} text={pieceText} unit={unit} limit={limit} band={pieceBand}
+                disabled={aiOn ? undefined : "AI가 꺼져 있어 수정 요청을 보낼 수 없어요. 직접 고쳐 주세요"}
+                run={(request) => adapter.revise(pieceText, request, unit, pieceMax, tol)}
+                onApply={(t) => pc.replace(t, "고친 글로 바꿨어요")} />
+              <RecordChecks text={pieceText} range={pieceRange} check={pc.check} recheck={pc.recheck} open={pc.open} onOpen={pc.setOpen} onReplace={pc.onReplace}
+                onReplaceAll={pc.onReplaceAll}
+                aiFix={aiOn ? { run: (t) => adapter.aiFix(t, unit, pieceMax, praise), onApply: (t) => pc.replace(t, "고친 글을 넣었어요") } : undefined}
+                length={{ unit, max: pieceMax, limit, onChange: (x) => pickPiece(x.max) }}
+                fit={aiOn ? { run: () => adapter.fit(pieceText, unit, pieceMax, tol), onApply: (t) => pc.replace(t, "분량을 맞췄어요") } : undefined} />
+              {pc.snack}
+            </>
+          )}
           <div className="flex items-center gap-2 rounded-inner bg-bg px-3 py-2.5">
             <span className="min-w-0 flex-1 text-[13px] text-sub break-keep">쓴 조각 {joinable.length} / {picked.length} · 다 쓰면 [합치기]에서 합쳐요</span>
             <button type="button" onClick={() => setMode("join")}
@@ -797,7 +848,7 @@ export function ComposeWorkspace({
         <ComposeSwap>
           <div className="flex flex-col gap-3.5 md:gap-5">
             <div className="grid gap-3.5 md:gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
-              <ComposePieces all={all} visible={visible} selected={selected} setSelected={setSelected} onWeight={setWeight} onMove={move} onDelete={removePiece}
+              <ComposePieces all={all} visible={visible} selected={selected} setSelected={pickPieces} onWeight={setWeight} onMove={move} onDelete={removePiece}
                 chips={chips} source={src} setSource={setSource} period={period} setPeriod={setPeriod} collectHref={collectHref} loading={loaded === null}
                 />
               {recordPane}

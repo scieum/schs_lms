@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { cx } from "@/components/ui";
 import { activityTag, stripActivity } from "@/lib/domain/activity-name";
@@ -12,7 +12,9 @@ import { PieceChip } from "./piece-chip";
 
 const md = (d: string | null) => (d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : "지금");
 
-export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false, prev, onRestore }: {
+export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false, prev, onRestore, tools }: {
+  /** 조각별 쓰기: 글 칸 위 도구 줄 (다른 버전 · 성취수준 · 기재요령) */
+  tools?: ReactNode;
   /** AI로 다시 쓰기 전 글 — 있으면 [이전 글로] */
   prev?: string;
   onRestore?: () => void;
@@ -55,13 +57,18 @@ export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, o
         {dirty && <span className="shrink-0 whitespace-nowrap rounded-chip bg-soft px-1.5 text-[11px] font-bold text-mute">쓰는 중 · 저절로 저장</span>}
       </span>
       {big ? (
-        <p className="rounded-control bg-bg px-3 py-2.5 text-[13px] leading-[21px] text-sub break-keep">{body}</p>
+        // 조각 원문은 접어 두고 필요할 때 편다 (2026-12-10 사용자)
+        <div className="flex flex-col gap-1 rounded-control bg-bg px-3 py-2.5">
+          <p className={cx("text-[13px] leading-[21px] text-sub break-keep", !open && "line-clamp-2")}>{body}</p>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="self-start text-[12px] font-bold text-key-strong hover:underline">{open ? "접기 ▴" : "펼치기 ▾"}</button>
+        </div>
       ) : (
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
           className={cx("text-left text-[12px] leading-5 text-mute break-keep", !open && "line-clamp-1")}>
           조각 · {body} <b className="font-bold text-sub">{open ? "접기" : "펼치기"}</b>
         </button>
       )}
+      {tools}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={SENTENCE_MAX} disabled={writing || saving}
         aria-label={`${act || "조각"} 생기부 문장`} placeholder="이 조각으로 쓸 생기부 문장을 여기에 써요"
         className={cx("w-full resize-y rounded-control border border-hair bg-bg px-3.5 py-3 text-[15px] leading-[26px] [field-sizing:content] focus:border-key focus:outline-none disabled:opacity-60 md:text-[14px] md:leading-6", big ? "min-h-[220px] md:min-h-[280px] md:text-[15px] md:leading-[26px]" : "min-h-[120px] md:min-h-[140px]")} />
