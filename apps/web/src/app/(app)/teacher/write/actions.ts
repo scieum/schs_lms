@@ -473,12 +473,19 @@ export async function listRecordSentences(input: RecordKey): Promise<PieceSenten
   return repo.listPieceSentences(sentenceScope.record(t.area, input.clubId), input.studentId);
 }
 
-export async function writeRecordSentence(input: RecordKey & { pieceKey: string }): Promise<SentenceResult> {
+const PieceFitSchema = z.object({ unit: z.enum(["bytes", "chars"]), max: z.number().int().min(1), tol: z.number().int().min(0).max(300).optional(), style: z.boolean().optional() });
+
+export async function writeRecordSentence(input: RecordKey & { pieceKey: string; fit?: z.input<typeof PieceFitSchema> }): Promise<SentenceResult> {
   const t = await recordTarget(input.area, input.studentId, input.clubId);
   if ("error" in t) return { ok: false, error: t.error };
+  const f = input.fit ? PieceFitSchema.safeParse(input.fit) : null;
+  if (f && !f.success) return { ok: false, error: f.error.issues[0]?.message ?? "분량을 확인해 주세요" };
   const piece = (await listRecordPieces(input)).find((p) => p.id === input.pieceKey);
   if (!piece) return { ok: false, error: "조각을 찾지 못했어요 · 새로 고침 해 주세요" };
-  const r = await pieceSentence({ kind: t.area, context: t.clubName, student: t.student, piece });
+  // 조각별 쓰기: 목표 분량 · 내 스타일을 정하면 한 번에 쓰기와 같은 방식(분량 게이트)으로 이 조각만 쓴다
+  const r = f?.data
+    ? await mergeRecord({ kind: t.area, context: t.clubName, student: t.student, pieces: [piece], range: fitRange(resolveRecordLength(t.area, { unit: f.data.unit, max: f.data.max })), tone: f.data.style ? styleTone(await repo.getWritingStyle(t.v.accountId, styleAreaOf(t.area))) : undefined, level: null, keepOrder: true, gate: recordGate(t.area, f.data), limit: recordMax(t.area, f.data.unit) })
+    : await pieceSentence({ kind: t.area, context: t.clubName, student: t.student, piece });
   await repo.audit(t.v.accountId, "record.piece_sentence", `${t.area} ${t.student.pseudonymId}`);
   if (!r.text) return { ok: false, error: r.notice ?? "문장을 쓰지 못했어요" };
   try {

@@ -52,7 +52,7 @@ export function SetukCompose({ courseId, subject, shared, ...rest }: Shared & {
     addLibraryPiece: async (id) => pieceFromLibrary({ id, target: { kind: "setuk", courseId, studentId } }),
     sentences: {
       list: () => listSetukSentences({ courseId, studentId }),
-      write: (pieceKey) => writeSetukSentence({ courseId, studentId, pieceKey }),
+      write: (pieceKey, fit) => writeSetukSentence({ courseId, studentId, pieceKey, fit }),
       save: (pieceKey, content) => saveSetukSentence({ courseId, studentId, pieceKey, content }),
       join: (keys, unit, max, tol) => joinSetukSentences({ courseId, studentId, keys, unit, max, tol }),
     },
@@ -94,7 +94,7 @@ export function RecordCompose({ area, clubId, behavior, ...rest }: Omit<Shared, 
     addLibraryPiece: async (id) => pieceFromLibrary({ id, target: { kind: "record", area, studentId, clubId } }),
     sentences: {
       list: () => listRecordSentences({ area, studentId, clubId }),
-      write: (pieceKey) => writeRecordSentence({ area, studentId, clubId, pieceKey }),
+      write: (pieceKey, fit) => writeRecordSentence({ area, studentId, clubId, pieceKey, fit }),
       save: (pieceKey, content) => saveRecordSentence({ area, studentId, clubId, pieceKey, content }),
       join: (keys, unit, max, tol) => joinRecordSentences({ area, studentId, clubId, keys, unit, max, tol }),
     },

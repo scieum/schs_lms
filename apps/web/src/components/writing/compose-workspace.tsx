@@ -86,7 +86,8 @@ export type ComposeAdapter = {
 type SentenceOut = { ok: true; sentence: PieceSentence | null; sample?: boolean; notice?: string } | { ok: false; error: string };
 export type SentenceAdapter = {
   list: () => Promise<PieceSentence[]>;
-  write: (pieceKey: string) => Promise<SentenceOut>;
+  /** fit: 조각별 쓰기 목표 분량 · 오차 · 내 스타일 (없으면 조각 길이에 맞춰) */
+  write: (pieceKey: string, fit?: { unit: LengthUnit; max: number; tol: number; style: boolean }) => Promise<SentenceOut>;
   save: (pieceKey: string, content: string) => Promise<SentenceOut>;
   join: (keys: string[], unit: LengthUnit, max: number, tol: number) => Promise<AiDraftResult>;
 };
@@ -255,6 +256,14 @@ export function ComposeWorkspace({
   const pickTol = (t: number) => { setOwnTol(t); try { localStorage.setItem(tk, String(t)); } catch { /* 이번에만 */ } };
   const band = gateBand({ unit, target: max, tol, limit });
   const bandLabel = bandText(band, unit);
+  // 조각별 쓰기 목표 (2026-12-10 사용자: 바이트 수를 먼저 정하고 그 분량으로) — 글 전체 목표와 따로, 이 기기에 기억
+  const pk = `schs-piece-target-${adapter.gateScope}-${unit}`;
+  const storedPiece = useSyncExternalStore(noSub, () => { try { return localStorage.getItem(pk); } catch { return null; } }, () => null);
+  const [ownPiece, setOwnPiece] = useState<number | null>(null);
+  const pieceStep = unit === "bytes" ? 100 : 10;
+  const pieceMax = Math.min(limit, Math.max(1, ownPiece ?? (Number(storedPiece) || Math.max(pieceStep, Math.round(limit / 3 / pieceStep) * pieceStep))));
+  const pickPiece = (v: number) => { setOwnPiece(v); try { localStorage.setItem(pk, String(v)); } catch { /* 이번에만 */ } };
+  const pieceBand = bandText(gateBand({ unit, target: pieceMax, tol, limit }), unit);
 
   // ---------- 내 스타일 (N58) ----------
   const styleArea = styleAreaOf(adapter.gateScope);
@@ -335,7 +344,7 @@ export function ComposeWorkspace({
   const mark = (key: string, on: boolean) => setWritingIds((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n; });
   const writeSentence = async (key: string) => {
     mark(key, true);
-    const r = await adapter.sentences.write(key).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
+    const r = await adapter.sentences.write(key, { unit, max: pieceMax, tol, style: my.on }).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
     mark(key, false);
     if (!r.ok) { setError(r.error); return; }
     const before = sentOf(key).trim();
@@ -536,7 +545,18 @@ export function ComposeWorkspace({
         </div>
         {mode !== "append" && <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{bandLabel} 안에 맞춰요</span>}
       </div>
-      {aiOn && mode !== "write" && <StyleLine area={styleArea} s={my} />}
+      {/* 조각별 쓰기 분량 (N91e 2078:2226 · 모바일 2078:2300): 이 조각 [목표] [오차] → 그 분량으로 AI가 쓴다 */}
+      {mode === "write" && aiOn && (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="flex items-center gap-2 max-md:[&>div]:flex-1 [&>div>button]:w-full [&>div>button]:justify-between max-md:[&>div>button]:h-10">
+            <span className="shrink-0 whitespace-nowrap text-[13px] font-bold text-sub">이 조각</span>
+            <TargetPicker unit={unit} target={pieceMax} limit={limit} onChange={pickPiece} />
+            <TolPicker unit={unit} target={pieceMax} tol={tol} limit={limit} onChange={pickTol} />
+          </div>
+          <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{pieceBand} 안에 맞춰요</span>
+        </div>
+      )}
+      {aiOn && <StyleLine area={styleArea} s={my} />}
       {mode === "append" && (room ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium text-sub break-keep">
           <span>지금 글 <b className="tabular-nums text-ink">{kept.toLocaleString()}{u}</b> 그대로 + 고른 조각으로 약 <b className="tabular-nums text-ink">{room.target.toLocaleString()}{u}</b> 더 써요</span>
