@@ -126,7 +126,7 @@ export default async function RetentionPage({ searchParams }: Props) {
                         <td className="font-bold">{b.label}{nd.textOnly ? " (읽은 글)" : ""}</td>
                         <td className="text-sub">{b.teacherId ? tName.get(b.teacherId) ?? "—" : "담임"}</td>
                         <td className="text-right tabular-nums">{nd.textOnly ? "—" : `${b.files}개`}</td>
-                        <td className="text-right tabular-nums">{b.kind === "service" ? "—" : `${b.texts}건`}</td>
+                        <td className="text-right tabular-nums">{b.kind === "program" ? `${b.texts}건` : "—"}</td>
                         <td className="pl-4 tabular-nums">{nd.due ?? "확정 뒤"}</td>
                         <td><span className={cx("rounded-chip px-2 py-0.5 text-[12px] font-bold", chip.soon ? "bg-wait-soft text-[#9a6400]" : "bg-soft text-sub")}>{chip.label}</span></td>
                         <td className="text-right">
@@ -150,7 +150,7 @@ export default async function RetentionPage({ searchParams }: Props) {
                         <b className="min-w-0 flex-1 text-[15px]">{b.label}{nd.textOnly ? " (읽은 글)" : ""}</b>
                         <span className={cx("shrink-0 whitespace-nowrap rounded-chip px-2 py-0.5 text-[12px] font-bold", chip.soon ? "bg-wait-soft text-[#9a6400]" : "bg-soft text-sub")}>{chip.label}</span>
                       </div>
-                      <p className="mt-1 text-[13px] text-sub">{b.teacherId ? tName.get(b.teacherId) ?? "—" : "담임"}{nd.textOnly ? "" : ` · 원본 ${b.files}개`}{b.kind === "service" ? "" : ` · 글 ${b.texts}건`}</p>
+                      <p className="mt-1 text-[13px] text-sub">{b.teacherId ? tName.get(b.teacherId) ?? "—" : "담임"}{nd.textOnly ? "" : ` · 원본 ${b.files}개`}{b.kind === "program" ? ` · 글 ${b.texts}건` : ""}</p>
                       <div className="mt-1 flex items-center">
                         <span className="flex-1 text-[13px] text-mute">지울 날 {nd.due ?? "확정 뒤"}</span>
                         {b.holdUntil ? <span className="text-[13px] text-mute">미룸</span> : nd.due ? (

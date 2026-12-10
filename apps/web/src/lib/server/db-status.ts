@@ -49,6 +49,7 @@ const PROBES: Probe[] = [
   { no: "0039", label: "루브릭 채점", table: "assessment_grades", column: "id" },
   { no: "0040", label: "예시 답안 채점", table: "course_assessments", column: "model_answer" },
   { no: "0042", label: "조각마다 문장", table: "piece_sentences", column: "piece_key" },
+  { no: "0043", label: "공통 활동 원본 보기", table: "common_activity_files", column: "purged_at" },
 ];
 
 export type DbStatus = { demo: true } | { demo: false; missing: { no: string; label: string; why: string }[]; total: number };

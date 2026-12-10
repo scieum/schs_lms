@@ -9,9 +9,10 @@ import { matchFileWhy, type Matchable, type MatchHow } from "@/lib/domain/common
 import { readCommonExcel, saveCommonPiece, summarizeCommonFile } from "@/app/(app)/teacher/common-actions";
 import { ACCEPT } from "./evidence-files";
 import { PdfSplitDialog } from "./pdf-split-dialog";
+import { OriginalViewer, OriginalsCard, type OriginalFile } from "./common-original-viewer";
 
 // 공통 활동 화면 (Figma N26): 파일 이름(5자리 학번 · 이름)으로 학생을 맞추고(AI 없이), 모르는 파일은 교사가 고른다.
-// 학생마다 브라우저가 파일을 나눠(prepareUpload) 보내 요약 → "[활동명] …" 조각으로 남긴다. 파일은 저장하지 않는다.
+// 학생마다 브라우저가 파일을 나눠(prepareUpload) 보내 요약 → "[활동명] …" 조각으로 남긴다. 읽은 파일 원본은 보존 기간 동안 남아 원본 보기(N92)로 본다.
 // 올리는 방식 (N64): 각각 따로(파일 이름으로 맞춤) | 합본 나누기(PDF 하나 → 번호순 · 페이지 지정 → 학생 칸에 붙음) | 모두에게 하나(한 번 읽고 같은 조각을 모든 학생에게).
 
 type Up = { key: string; file: File; studentId: string | null; how: MatchHow | "직접" };
@@ -71,13 +72,18 @@ function Chips({ matched, missing, unknown }: { matched: number; missing: number
   );
 }
 
-export function CommonActivityView({ activity, students, made, label }: {
+export function CommonActivityView({ activity, students, made, label, originals = [], pieces = {} }: {
   activity: { id: string; name: string; description: string };
   students: Matchable[];
   made: string[];
   label: "AI" | "자동";
+  /** 남긴 원본 (N92) · 학생마다 마지막 조각 글 */
+  originals?: OriginalFile[];
+  pieces?: Record<string, string>;
 }) {
   const router = useRouter();
+  const [viewing, setViewing] = useState<string | null>(null);
+  const withFile = students.filter((s) => originals.some((f) => f.studentId === s.id));
   const input = useRef<HTMLInputElement>(null);
   const [ups, setUps] = useState<Up[]>([]);
   const [done, setDone] = useState<Set<string>>(() => new Set(made));
@@ -466,7 +472,9 @@ export function CommonActivityView({ activity, students, made, label }: {
           </>
         )}
       </section>
+      <OriginalsCard students={withFile} onOpen={setViewing} />
       </div>
+      {viewing && <OriginalViewer activityName={activity.name} students={withFile} files={originals} pieces={pieces} startId={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
 }

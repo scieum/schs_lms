@@ -71,7 +71,7 @@ async function activityTarget(activityId: string, studentId: string) {
 
 /**
  * 학생 자료 한 조각(큰 PDF는 브라우저가 쪽을 나눠 여러 번) → 기준별 분석 · 총평 · 잘한 점 · 보완할 점 (활동 설명이 평가 기준).
- * "모두에게 하나"(mode=log)는 학생마다 같은 활동지라 누가기록 1~2문장. 파일은 저장하지 않는다
+ * "모두에게 하나"(mode=log)는 학생마다 같은 활동지라 누가기록 1~2문장 · 그 파일은 저장하지 않는다
  */
 export async function summarizeCommonFile(form: FormData): Promise<EvidenceResult> {
   const t = await activityTarget(String(form.get("activityId") ?? ""), String(form.get("studentId") ?? ""));
@@ -79,6 +79,15 @@ export async function summarizeCommonFile(form: FormData): Promise<EvidenceResul
   const file = await takeEvidenceFile(form);
   if (typeof file === "string") return { ok: false, error: file };
   const mode = form.get("mode") === "log" ? "log" : "analysis";
+  // 원본 보기 (N92): 학생 자료는 원본도 남긴다(보존 기간 뒤 자동 파기). 다시 시도 · 다시 올리기는 같은 이름 · 크기면 건너뜀.
+  // 저장이 안 돼도(0043 전 등) 읽기는 그대로 한다
+  if (mode === "analysis") {
+    const kept = await repo.listCommonFiles([t.a.id]);
+    if (!kept.some((f) => f.studentId === t.student.id && f.fileName === file.name && f.size === file.bytes.length && f.filePath)) {
+      await repo.addCommonFile({ activityId: t.a.id, studentId: t.student.id, fileName: file.name, mime: file.mime, size: file.bytes.length, uploaderId: t.v.accountId }, file.bytes)
+        .catch((e) => console.error("공통 활동 원본을 남기지 못했어요", e instanceof Error ? e.message : e));
+    }
+  }
   const r = await readEvidence(file, { mode, kind: `${t.r.kind} · ${t.a.name}`, context: t.a.description || null, people: peopleAround(t.student, await repo.listStudents({ external: true })) });
   await repo.audit(t.v.accountId, "common.ai_file", `${t.r.ref.kind} ${t.student.pseudonymId}`);
   return r;

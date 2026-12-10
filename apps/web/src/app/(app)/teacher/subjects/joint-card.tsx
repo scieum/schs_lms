@@ -99,7 +99,7 @@ function JointDialog({ row, semester: sem, students, onClose }: { row: JointRow 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 md:items-center md:p-6" role="dialog" aria-modal="true" aria-label="공동교육과정 수업 등록">
       <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[16px] bg-[#fff] md:max-w-[640px] md:rounded-[16px]">
-        <div className="flex flex-col gap-[18px] overflow-y-auto px-5 pb-4 pt-3 md:px-7 md:pt-6">
+        <div className="flex flex-col gap-[18px] overflow-y-auto [&>*]:shrink-0 px-5 pb-4 pt-3 md:px-7 md:pt-6">
           <span aria-hidden className="mx-auto h-1 w-10 rounded-full bg-hair md:hidden" />
           <div className="flex items-center">
             <h2 className="flex-1 text-[18px] font-bold">{row ? "공동교육과정 수업 고치기" : "공동교육과정 수업 등록"}</h2>
@@ -135,7 +135,7 @@ function JointDialog({ row, semester: sem, students, onClose }: { row: JointRow 
             <OwnPicker students={students} grade={grade} picked={own} onChange={setOwn} />
           ) : (
             <>
-              <div className="overflow-hidden rounded-inner border border-line">
+              <div className="shrink-0 overflow-hidden rounded-inner border border-line">
                 <div className="grid grid-cols-[minmax(0,1.3fr)_34px_34px_38px_minmax(0,1.6fr)_18px] items-center gap-1 bg-bg px-3 py-2 text-[12px] font-bold text-mute md:grid-cols-[170px_64px_64px_64px_minmax(0,1fr)_24px] md:gap-2">
                   <span>학교</span><span>학년</span><span>반</span><span>번호</span><span>이름</span><span />
                 </div>
@@ -217,7 +217,7 @@ function OwnPicker({ students, grade, picked, onChange }: { students: PickStuden
             className={cx("h-8 shrink-0 whitespace-nowrap rounded-control border px-3 text-[13px]", cls === c ? "border-key bg-key-soft font-bold text-key-strong" : "border-line font-medium text-sub")}>{c === null ? "전체" : `${c}반`}</button>
         ))}
       </div>
-      <ul className="max-h-64 overflow-y-auto rounded-inner border border-line">
+      <ul className="max-h-64 shrink-0 overflow-y-auto rounded-inner border border-line">
         {visible.length === 0 && <li className="py-6 text-center text-[13px] text-mute">학생이 없어요</li>}
         {visible.map((s) => (
           <li key={s.id} className="border-t border-soft first:border-0">

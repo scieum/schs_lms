@@ -12,7 +12,8 @@ const state = {
   holds: [] as { target: string; until: string }[],
   runs: [] as { ranAt: string; programs: number; files: number; texts: number; items: unknown[] }[],
   audit: [] as [string | null, string, string | null][],
-  purged: { files: [] as string[], texts: [] as string[], service: [] as string[] },
+  purged: { files: [] as string[], texts: [] as string[], service: [] as string[], common: [] as string[] },
+  common: [] as { id: string; activityId: string; filePath: string | null; createdAt: string; purgedAt: string | null }[],
 };
 
 vi.mock("./repo", () => ({
@@ -28,6 +29,9 @@ vi.mock("./repo", () => ({
     purgeMaterialFiles: async (ids: string[]) => { state.purged.files.push(...ids); return ids.length; },
     purgeMaterialTexts: async (ids: string[]) => { state.purged.texts.push(...ids); return ids.length; },
     purgeServiceFiles: async (ids: string[]) => { state.purged.service.push(...ids); return ids.length; },
+    listCommonFiles: async () => state.common,
+    getCommonActivity: async (id: string) => (id === "a1" ? { id, name: "화학 세미나", date: "2026-04-20", authorId: "t1" } : null),
+    purgeCommonFiles: async (ids: string[]) => { state.purged.common.push(...ids); return ids.length; },
     addRetentionRun: async (r: { programs: number; files: number; texts: number; items: unknown[] }) => { const row = { ...r, ranAt: new Date().toISOString(), id: "x", actorId: null, trigger: "cron" }; state.runs.unshift(row); return row; },
     listRetentionRuns: async () => state.runs,
     audit: async (a: string | null, b: string, c: string | null) => { state.audit.push([a, b, c]); },
@@ -50,7 +54,8 @@ beforeEach(() => {
   state.holds = [];
   state.runs = [];
   state.audit = [];
-  state.purged = { files: [], texts: [], service: [] };
+  state.purged = { files: [], texts: [], service: [], common: [] };
+  state.common = [];
 });
 
 describe("자동 파기 (N39)", () => {
@@ -86,6 +91,14 @@ describe("자동 파기 (N39)", () => {
       ["봉사 확인서 · 1학기", "2026-08-30", null],
       ["봉사 확인서 · 2학기", "2027-03-02", null],
     ]);
+  });
+
+  it("공통 활동 원본 (N92): 활동 날짜 학기 기준으로 원본만 지운다", async () => {
+    state.common = [{ id: "c1", activityId: "a1", filePath: "a1/c1", createdAt: "2026-04-21T00:00:00Z", purgedAt: null }];
+    const { bundles } = await loadRetentionBundles();
+    expect(bundles.at(-1)).toMatchObject({ target: "common:a1", kind: "common", label: "공통 활동 화학 세미나 · 1학기", rawDue: "2026-08-30", teacherId: "t1" });
+    await runRetentionSweep("cron", null, "2026-10-19");
+    expect(state.purged.common).toEqual(["c1"]);
   });
 
   it("관리자 방문: 마지막 실행이 24시간 안이면 다시 안 돈다", async () => {

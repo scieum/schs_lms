@@ -27,6 +27,20 @@ export interface CommonActivityPiece {
   createdAt: string;
 }
 
+/** 공통 활동 원본 (N92): AI가 읽은 학생 자료를 보존 기간 동안 남겨 둔다. 파기되면 filePath 가 비고 purgedAt */
+export interface CommonFile {
+  id: string;
+  activityId: string;
+  studentId: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  filePath: string | null;
+  uploaderId: string;
+  createdAt: string;
+  purgedAt: string | null;
+}
+
 export type ScopeRef =
   | { kind: "세특"; courseId: string; section: string | null }
   | { kind: Exclude<RecordArea, "동아리">; grade: number; classNo: number }

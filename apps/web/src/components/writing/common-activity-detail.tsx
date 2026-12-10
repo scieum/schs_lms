@@ -21,7 +21,12 @@ export async function CommonActivityDetail({ id, want }: { id: string; want: "�
   const r = await resolveScope(v, a.scope);
   if (!r) notFound();
   const inScope = new Set(r.students.map((s) => s.id));
-  const pieces = (await repo.listCommonActivityPieces([a.id])).filter((p) => inScope.has(p.studentId));
+  const [all, kept] = await Promise.all([repo.listCommonActivityPieces([a.id]), repo.listCommonFiles([a.id])]);
+  const pieces = all.filter((p) => inScope.has(p.studentId));
+  // 원본 보기 (N92): 범위 안 학생 원본 · 학생마다 마지막 조각 글 (오래된 것부터라 뒤가 이긴다)
+  const originals = kept.filter((f) => inScope.has(f.studentId))
+    .map((f) => ({ id: f.id, studentId: f.studentId, fileName: f.fileName, mime: f.mime, createdAt: f.createdAt, gone: !f.filePath }));
+  const lastPiece = Object.fromEntries(pieces.map((p) => [p.studentId, p.content]));
 
   return (
     <>
@@ -38,6 +43,8 @@ export async function CommonActivityDetail({ id, want }: { id: string; want: "�
           students={r.students.map((s) => ({ id: s.id, studentNo: s.school ?? s.studentNo, name: s.name }))}
           made={pieces.map((p) => p.studentId)}
           label={aiEnabled() ? "AI" : "자동"}
+          originals={originals}
+          pieces={lastPiece}
         />
       </PageBody>
     </>

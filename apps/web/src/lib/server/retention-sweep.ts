@@ -5,14 +5,14 @@ import { repo } from "./repo";
 import type { RetentionItem, RetentionRun, RetentionTrigger } from "./repo/modules/retention";
 
 // 자료 보존 · 자동 파기 (Figma N39 ③). 규칙(지울 날)은 lib/domain/retention.ts, 여기는 모으고 지우기만.
-// 지우는 것: 원본 파일(program-docs · service-docs) · 파일에서 읽은 글(program_materials.text).
+// 지우는 것: 원본 파일(program-docs · service-docs · common-docs) · 파일에서 읽은 글(program_materials.text).
 // 확정 초안(draft_versions) · 세특·창체·행발 기록 · 봉사 기록(기관·시간) · 감사 로그는 건드리지 않는다.
 // 기록·감사 로그에는 건수와 프로그램 이름만 — 학생 이름·학번·파일 이름은 남기지 않는다.
 
 /** 자료 묶음: 프로그램 하나 또는 봉사 확인서 한 학기 */
 export interface RetentionBundle {
   target: string;
-  kind: "program" | "service";
+  kind: "program" | "service" | "common";
   label: string;
   teacherId: string | null;
   refDate: string;
@@ -91,6 +91,26 @@ export async function loadRetentionBundles(): Promise<{ settings: RetentionSetti
       holdUntil, purgedFiles: purged.length, purgedAt: purged.reduce<string | null>((m, x) => (x.purgedAt && (!m || x.purgedAt > m) ? x.purgedAt : m), null),
     });
   }
+
+  // 공통 활동 원본 (N92): 활동마다 · 기준은 활동 날짜(없으면 처음 올린 날)의 학기 — 초안 확정 기준이면 학기 마감 후 날 수로
+  const commonFiles = await repo.listCommonFiles();
+  const byAct = new Map<string, typeof commonFiles>();
+  for (const f of commonFiles) byAct.set(f.activityId, [...(byAct.get(f.activityId) ?? []), f]);
+  for (const [activityId, list] of byAct) {
+    const a = await repo.getCommonActivity(activityId);
+    const ref = a?.date ?? list[0].createdAt.slice(0, 10);
+    const target = `common:${activityId}`;
+    const holdUntil = holdOf.get(target) ?? null;
+    const setting = settings.raw_files.base === "confirm" ? { base: "term_end" as const, days: settings.raw_files.days } : settings.raw_files;
+    const files = list.filter((f) => !f.purgedAt && f.filePath);
+    const purged = list.filter((f) => f.purgedAt);
+    bundles.push({
+      target, kind: "common", label: `공통 활동 ${a?.name ?? ""} · ${semLabel(ref)}`, teacherId: a?.authorId ?? null, refDate: ref,
+      files: files.length, texts: 0, fileIds: files.map((f) => f.id), textIds: [],
+      rawDue: dueDate({ refDate: ref, setting, termEnds, holdUntil }), textDue: null,
+      holdUntil, purgedFiles: purged.length, purgedAt: purged.reduce<string | null>((m, x) => (x.purgedAt && (!m || x.purgedAt > m) ? x.purgedAt : m), null),
+    });
+  }
   return { settings, termEnds, bundles };
 }
 
@@ -108,7 +128,7 @@ export async function runRetentionSweep(trigger: RetentionTrigger, actorId: stri
   for (const b of bundles) {
     let files = 0;
     let texts = 0;
-    if (b.files && isDue(b.rawDue, today)) files = b.kind === "program" ? await repo.purgeMaterialFiles(b.fileIds) : await repo.purgeServiceFiles(b.fileIds);
+    if (b.files && isDue(b.rawDue, today)) files = b.kind === "program" ? await repo.purgeMaterialFiles(b.fileIds) : b.kind === "common" ? await repo.purgeCommonFiles(b.fileIds) : await repo.purgeServiceFiles(b.fileIds);
     if (b.texts && isDue(b.textDue, today)) texts = await repo.purgeMaterialTexts(b.textIds);
     if (files || texts) items.push({ label: b.label, files, texts });
   }

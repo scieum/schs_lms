@@ -33,6 +33,8 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "same-origin" },
         ],
       },
+      // 공통 활동 원본 보기 (N92): 앱 안 창(iframe)에만 띄운다 — 다른 사이트는 여전히 못 띄움 (뒤 규칙이 이긴다)
+      { source: "/teacher/common-file/:id", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
     ];
   },
 };
