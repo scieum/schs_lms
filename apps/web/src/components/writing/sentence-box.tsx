@@ -12,7 +12,10 @@ import { PieceChip } from "./piece-chip";
 
 const md = (d: string | null) => (d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : "지금");
 
-export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false }: {
+export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false, prev, onRestore }: {
+  /** AI로 다시 쓰기 전 글 — 있으면 [이전 글로] */
+  prev?: string;
+  onRestore?: () => void;
   piece: MergePiece;
   /** 조각별 쓰기(N91e): 조각 하나만 크게 — 조각 글을 다 보이고 글 칸을 키운다 */
   big?: boolean;
@@ -49,7 +52,7 @@ export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, o
         <span className="shrink-0 text-[12px] tabular-nums text-mute">{md(piece.date)}</span>
         <span className="min-w-0 flex-1 truncate text-[14px] font-bold">{act}</span>
         {has && !dirty && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-chip bg-ok-soft px-1.5 text-[11px] font-bold text-ok"><Check size={11} aria-hidden /> 씀</span>}
-        {dirty && <span className="shrink-0 whitespace-nowrap rounded-chip bg-wait-soft px-1.5 text-[11px] font-bold text-[#9A6400]">저장 안 함</span>}
+        {dirty && <span className="shrink-0 whitespace-nowrap rounded-chip bg-soft px-1.5 text-[11px] font-bold text-mute">쓰는 중 · 저절로 저장</span>}
       </span>
       {big ? (
         <p className="rounded-control bg-bg px-3 py-2.5 text-[13px] leading-[21px] text-sub break-keep">{body}</p>
@@ -64,6 +67,10 @@ export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, o
         className={cx("w-full resize-y rounded-control border border-hair bg-bg px-3.5 py-3 text-[15px] leading-[26px] [field-sizing:content] focus:border-key focus:outline-none disabled:opacity-60 md:text-[14px] md:leading-6", big ? "min-h-[220px] md:min-h-[280px] md:text-[15px] md:leading-[26px]" : "min-h-[120px] md:min-h-[140px]")} />
       <span className="flex items-center gap-1.5">
         <span className="min-w-0 flex-1 text-[12px] tabular-nums text-mute">{count}</span>
+        {prev && onRestore && (
+          <button type="button" onClick={onRestore} disabled={writing || saving} title={prev}
+            className="h-9 shrink-0 whitespace-nowrap rounded-control px-2 text-[13px] font-bold text-sub hover:bg-soft disabled:opacity-50 md:h-8">이전 글로</button>
+        )}
         {aiOn && (
           <button type="button" onClick={onWrite} disabled={writing || saving}
             className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-control border border-key bg-[#fff] px-3 text-[13px] font-bold text-key-strong hover:bg-key-soft disabled:opacity-50 md:h-8">

@@ -324,23 +324,45 @@ export function ComposeWorkspace({
   }, []);
   // 조각별 글 칸에서 고치는 중인 글 (저장 전) — N91d
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const dropDraft = (key: string) => setDrafts((cur) => { const n = { ...cur }; delete n[key]; return n; });
-  const putSent = (key: string, x: PieceSentence | null) => { dropDraft(key); setSents((cur) => { const n = { ...cur }; if (x) n[key] = x; else delete n[key]; return n; }); };
+  // 저장이 끝났을 때 그사이 더 쓴 글은 지우지 않는다 (저장한 글과 같을 때만 고치는 중 표시를 뗀다)
+  const dropDraft = (key: string, saved?: string) => setDrafts((cur) => {
+    if (!(key in cur) || (saved !== undefined && cur[key].trim() !== saved.trim())) return cur;
+    const n = { ...cur }; delete n[key]; return n;
+  });
+  const putSent = (key: string, x: PieceSentence | null, saved?: string) => { dropDraft(key, saved); setSents((cur) => { const n = { ...cur }; if (x) n[key] = x; else delete n[key]; return n; }); };
+  // AI 다시 쓰기 전 글 — [이전 글로]로 되돌린다 (2026-12-10: 다시 쓰면 예전 글이 사라지던 것)
+  const [prevs, setPrevs] = useState<Record<string, string>>({});
   const mark = (key: string, on: boolean) => setWritingIds((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n; });
   const writeSentence = async (key: string) => {
     mark(key, true);
     const r = await adapter.sentences.write(key).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
     mark(key, false);
     if (!r.ok) { setError(r.error); return; }
+    const before = sentOf(key).trim();
+    if (before && before !== r.sentence?.content.trim()) setPrevs((cur) => ({ ...cur, [key]: before }));
     putSent(key, r.sentence);
     if (r.notice) setTrace(r.notice);
   };
   const saveSentence = async (key: string, content: string) => {
     const r = await adapter.sentences.save(key, content).catch(() => ({ ok: false as const, error: "저장하지 못했어요" }));
     if (!r.ok) return r.error;
-    putSent(key, r.sentence);
+    putSent(key, r.sentence, content);
     return null;
   };
+  // 쓰다 멈추면 저절로 저장 (학생을 넘기거나 다른 화면에 가도 쓴 글이 남게)
+  const autoTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; v: string }>());
+  const typeSentence = (key: string, v: string) => {
+    setDrafts((cur) => ({ ...cur, [key]: v }));
+    clearTimeout(autoTimers.current.get(key)?.timer);
+    autoTimers.current.set(key, { v, timer: setTimeout(() => { autoTimers.current.delete(key); void saveSentence(key, v); }, 1200) });
+  };
+  // 저장 기다리던 글은 화면을 떠날 때(학생 넘기기 포함) 바로 보낸다
+  const saveRef = useRef(adapter.sentences.save);
+  useEffect(() => { saveRef.current = adapter.sentences.save; });
+  useEffect(() => {
+    const pending = autoTimers.current;
+    return () => { for (const [key, x] of pending) { clearTimeout(x.timer); void saveRef.current(key, x.v).catch(() => undefined); } pending.clear(); };
+  }, []);
   const sentOf = (key: string) => drafts[key] ?? sents[key]?.content ?? "";
   const noSentence = picked.filter((p) => !sentOf(p.id).trim());
   const joinable = picked.filter((p) => sentOf(p.id).trim());
@@ -552,7 +574,9 @@ export function ComposeWorkspace({
           <ul>
             <PieceSentenceCard key={focus.id} big piece={focus} value={sentOf(focus.id)} saved={sents[focus.id]?.content ?? ""} writing={writingIds.has(focus.id)} aiOn={aiOn}
               count={`${measure(sentOf(focus.id).trim(), unit).toLocaleString()}${u}`}
-              onChange={(v) => setDrafts((cur) => ({ ...cur, [focus.id]: v }))}
+              onChange={(v) => typeSentence(focus.id, v)}
+              prev={prevs[focus.id]}
+              onRestore={() => { const b = prevs[focus.id]; setPrevs((cur) => { const n = { ...cur }; delete n[focus.id]; return n; }); if (b) typeSentence(focus.id, b); }}
               onWrite={() => void writeSentence(focus.id)}
               onSave={() => saveSentence(focus.id, sentOf(focus.id))} />
           </ul>
