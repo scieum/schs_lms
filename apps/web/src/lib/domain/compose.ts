@@ -173,3 +173,6 @@ export function withQuery(path: string, q: Record<string, string | string[] | un
   const s = sp.toString();
   return s ? `${path}?${s}` : path;
 }
+
+/** 글 짓기에서 마지막으로 본 과목 · 분반 · 학생 (id만, C3) — 주소에 과목이 없으면 이 자리로 (서버 · 브라우저 같이 쓰므로 client 파일 밖에 둔다) */
+export const SETUK_PICK_COOKIE = "schs-setuk-pick";

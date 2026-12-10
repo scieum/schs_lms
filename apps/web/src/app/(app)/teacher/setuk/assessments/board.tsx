@@ -10,7 +10,7 @@ import { prepareUpload } from "@/lib/client/shrink-upload";
 import { PdfSplitDialog } from "@/components/writing/pdf-split-dialog";
 import { ShareToRoomButton } from "@/components/collab-share";
 import { roomAssessments } from "@/app/(app)/collab/actions";
-import { deleteAssessment, libraryAssessments, readAssessmentVoice, listSameSubjectAssessments, readAssessmentFile, readAssessPlanFile, saveAssessment, type SharedAssessment } from "./actions";
+import { deleteAssessment, libraryAssessments, readAssessmentVoice, listSameSubjectAssessments, readAssessmentFile, readAssessPlanFile, saveAssessment, saveAssessmentSummary, type SharedAssessment } from "./actions";
 import { ModelAnswerField, RubricEditor, RubricPanel, Shell, gradeFor, type GradeView } from "./rubric-ui";
 import { AnswerParts, type AnswerPart } from "./answer-parts";
 
@@ -27,8 +27,9 @@ type Stu = { id: string; no: string; name: string; summary: string | null; grade
 const dot = (d: string) => `${Number(d.slice(5, 7))}. ${Number(d.slice(8, 10))}.`;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
-/** 한 학생 파일(크면 쪽을 나눠 여러 번) → 요약 조각 */
+/** 한 학생 파일(크면 쪽을 나눠 여러 번 읽음) → 요약을 합쳐 조각 하나 */
 async function readFor(assessmentId: string, studentId: string, file: File): Promise<string | null> {
+  const texts: string[] = [];
   for (const part of await prepareUpload(file)) {
     const fd = new FormData();
     fd.set("assessmentId", assessmentId);
@@ -36,8 +37,9 @@ async function readFor(assessmentId: string, studentId: string, file: File): Pro
     fd.set("file", part);
     const r = await readAssessmentFile(fd);
     if (!r.ok) return r.error;
+    texts.push(r.text);
   }
-  return null;
+  return (await saveAssessmentSummary({ assessmentId, studentId, texts })).error ?? null;
 }
 
 export function NewAssessButton({ courseId, section, base, aiOn, library = 0 }: { courseId: string; section: string | null; base: string; aiOn: boolean; library?: number }) {

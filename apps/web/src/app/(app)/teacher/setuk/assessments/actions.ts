@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { withActivity } from "@/lib/domain/activity-name";
+import { PIECE_MAX } from "@/lib/domain/merge";
 import { assessScope, checkAssessment, type Assessment, type AssessmentKind } from "@/lib/domain/assessment";
 import { checkPicks, checkRubric, gradeTotal, parseRubric, GRADE_LIMITS, RUBRIC_SCALES, type AssessmentGrade, type GradePick, type Rubric, type RubricScale } from "@/lib/domain/rubric";
 import { sectionAllowed, studentsInCourse } from "@/lib/domain/setuk";
@@ -96,6 +97,7 @@ async function summaryTarget(assessmentId: string, studentId: string): Promise<{
   return { c, a: m.a, student, all };
 }
 
+/** 학생 파일(크면 브라우저가 쪽을 나눈 한 부분)을 읽어 요약만 돌려준다 — 저장은 saveAssessmentSummary 가 한 번에 (부분마다 조각이 생기지 않게) */
 export async function readAssessmentFile(form: FormData): Promise<ReadResult> {
   const t = await summaryTarget(String(form.get("assessmentId") ?? ""), String(form.get("studentId") ?? ""));
   if ("error" in t) return { ok: false, error: t.error };
@@ -110,9 +112,21 @@ export async function readAssessmentFile(form: FormData): Promise<ReadResult> {
   await repo.audit(c.v.accountId, "assessment.read", `${c.course.subject} ${a.title} ${student.pseudonymId}`);
   if (!r.ok) return r;
   if (!r.text.trim()) return { ok: false, error: "자료에서 읽을 내용을 찾지 못했어요" };
-  await repo.addRecordMemo({ scope: assessScope(c.course.id, a.id), studentId: student.id, authorId: c.v.accountId, content: withActivity(a.title, r.text) });
-  done();
   return { ok: true, text: r.text, label: r.label };
+}
+
+/** 나눠 읽은 요약을 합쳐 그 학생 수행평가 조각 하나로 (추가만, C4 · 같은 글이 이미 있으면 다시 남기지 않음) */
+export async function saveAssessmentSummary(input: { assessmentId: string; studentId: string; texts: string[] }): Promise<{ error?: string }> {
+  const t = await summaryTarget(String(input.assessmentId ?? ""), String(input.studentId ?? ""));
+  if ("error" in t) return { error: t.error };
+  const body = (input.texts ?? []).map((x) => String(x ?? "").trim()).filter(Boolean).join(" ").slice(0, PIECE_MAX);
+  if (!body) return { error: "자료에서 읽을 내용을 찾지 못했어요" };
+  const content = withActivity(t.a.title, body);
+  const scope = assessScope(t.c.course.id, t.a.id);
+  const have = await repo.listRecordMemos(scope, [t.student.id]);
+  if (!have.some((m) => m.content.trim() === content.trim())) await repo.addRecordMemo({ scope, studentId: t.student.id, authorId: t.c.v.accountId, content });
+  done();
+  return {};
 }
 
 /** 발표 녹음 (N81 d): 이 기기에서 받아쓴 글 → 요약 조각 하나 (이름 · 학번 가림, 녹음은 저장 안 함) */
