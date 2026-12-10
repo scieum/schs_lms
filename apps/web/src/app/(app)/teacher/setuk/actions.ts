@@ -11,7 +11,8 @@ import { writeRecord } from "@/lib/server/ai/write-record";
 import { findIdentity, latestMemoByStudent, scrubIdentity, type AiDraftResult } from "@/lib/domain/writing";
 import { forbiddenBlock } from "@/lib/domain/forbidden";
 import { readEvidence, type EvidenceResult } from "@/lib/server/ai/read-evidence";
-import { fitRecord, fixRecord, mergeRecord, revisePart, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { fitRecord, fixRecord, joinPieceSentences, mergeRecord, pieceSentence, revisePart, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { SENTENCE_MAX, sentenceScope, sentencesToJoin, type PieceSentence } from "@/lib/domain/piece-sentence";
 import { spliceRange, splitLocked } from "@/lib/domain/confirmed-lock";
 import { measure } from "@/lib/domain/length";
 import type { AiFixResult, VariantsActionResult } from "@/lib/domain/variants";
@@ -193,9 +194,12 @@ const toDraft = (r: { text: string; sample: boolean; notice?: string; gate?: Gat
   r.text ? { ok: true, text: r.text, sample: r.sample, notice: r.notice, gate: r.gate } : { ok: false, error: r.notice ?? "만들지 못했어요. 직접 고쳐 주세요" };
 
 /** 확정 글 잠금: 이 학생 이 과목의 마지막 확정본 (서버가 다시 읽음) */
-async function confirmedSetuk(courseId: string, studentId: string): Promise<string | null> {
+async function confirmedSetukRec(courseId: string, studentId: string): Promise<{ content: string; createdAt: string } | null> {
   const rs = (await repo.listSetukForStudent(studentId, [courseId])).filter((r) => r.courseId === courseId && r.status === "confirmed");
-  return rs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.content ?? null;
+  return rs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+}
+async function confirmedSetuk(courseId: string, studentId: string): Promise<string | null> {
+  return (await confirmedSetukRec(courseId, studentId))?.content ?? null;
 }
 
 /** 내 담당 과목·반 학생인지 서버에서 다시 확인 */
@@ -517,4 +521,54 @@ export async function fixSetukTranscript(input: { courseId: string; text: string
   const r = await fixTranscript(input.text, { kind: course.subject, activity: String(input.activity ?? ""), people });
   await repo.audit(v.accountId, "setuk.ai_voice_fix", `${course.subject} 조각 모으기`);
   return r;
+}
+
+// ---------- 조각마다 문장 → 합치기 (Figma N91) ----------
+
+export type SentenceResult = { ok: true; sentence: PieceSentence | null; sample?: boolean; notice?: string } | { ok: false; error: string };
+
+export async function listSetukSentences(input: { courseId: string; studentId: string }): Promise<PieceSentence[]> {
+  if (!(await setukTarget(input.courseId, input.studentId))) return [];
+  return repo.listPieceSentences(sentenceScope.setuk(input.courseId), input.studentId);
+}
+
+/** ① 조각 하나 → 문장 (AI) → 바로 남긴다. 조각 글은 서버가 다시 읽는다 */
+export async function writeSetukSentence(input: { courseId: string; studentId: string; pieceKey: string }): Promise<SentenceResult> {
+  const t = await setukTarget(input.courseId, input.studentId);
+  if (!t) return { ok: false, error: "내 담당 과목·반 학생만 쓸 수 있어요" };
+  const piece = (await listSetukPieces(input)).find((p) => p.id === input.pieceKey);
+  if (!piece) return { ok: false, error: "조각을 찾지 못했어요 · 새로 고침 해 주세요" };
+  const r = await pieceSentence({ kind: "세특", context: t.course.subject, student: t.student, piece });
+  await repo.audit(t.v.accountId, "setuk.piece_sentence", `${t.course.subject} ${t.student.pseudonymId}`);
+  if (!r.text) return { ok: false, error: r.notice ?? "문장을 쓰지 못했어요" };
+  try {
+    const sentence = await repo.setPieceSentence(sentenceScope.setuk(input.courseId), input.studentId, input.pieceKey, r.text.slice(0, SENTENCE_MAX), t.v.accountId);
+    return { ok: true, sentence, sample: r.sample, notice: r.notice };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "남기지 못했어요" }; }
+}
+
+/** 교사가 고친 문장 (비우면 지움) */
+export async function saveSetukSentence(input: { courseId: string; studentId: string; pieceKey: string; content: string }): Promise<SentenceResult> {
+  const t = await setukTarget(input.courseId, input.studentId);
+  if (!t) return { ok: false, error: "내 담당 과목·반 학생만 쓸 수 있어요" };
+  if (input.content.length > SENTENCE_MAX) return { ok: false, error: `문장은 ${SENTENCE_MAX.toLocaleString()}자까지예요` };
+  if (findIdentity(input.content, t.student).length) return { ok: false, error: "학생 이름·학번이 들어 있어요 · 지우고 저장해 주세요" };
+  try {
+    const sentence = await repo.setPieceSentence(sentenceScope.setuk(input.courseId), input.studentId, input.pieceKey, input.content, t.v.accountId);
+    return { ok: true, sentence };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "남기지 못했어요" }; }
+}
+
+/** ② 고른 조각 순서대로 문장 합치기 → 분량 게이트. 확정본이 있으면 그대로 두고 확정 뒤 문장만 잇는다 */
+export async function joinSetukSentences(input: { courseId: string; studentId: string; keys: string[]; unit: "bytes" | "chars"; max: number; tol?: number }): Promise<AiDraftResult> {
+  const t = await setukTarget(input.courseId, input.studentId);
+  if (!t) return { ok: false, error: "내 담당 과목·반 학생만 쓸 수 있어요" };
+  const p = FitSchema.omit({ text: true }).safeParse(input);
+  if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
+  const [list, confirmed] = await Promise.all([repo.listPieceSentences(sentenceScope.setuk(input.courseId), input.studentId), confirmedSetukRec(input.courseId, input.studentId)]);
+  const picked = sentencesToJoin(input.keys.slice(0, 200), list, confirmed?.createdAt);
+  if (!picked.length) return { ok: false, error: confirmed ? "확정 뒤에 새로 쓴 조각 문장이 없어요 · 확정한 글은 AI가 다시 쓰지 않아요" : "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
+  const r = await joinPieceSentences({ kind: "세특", context: t.course.subject, student: t.student, sentences: picked.map((x) => x.content), gate: setukGate(p.data), limit: neisMax("세특", p.data.unit), keep: confirmed?.content });
+  await repo.audit(t.v.accountId, "setuk.join_sentences", `${t.course.subject} ${t.student.pseudonymId} ${picked.length}`);
+  return toDraft(r);
 }

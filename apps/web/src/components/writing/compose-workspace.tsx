@@ -8,6 +8,8 @@ import { appendBand, gateBand, type GateResult } from "@/lib/domain/length-gate"
 import { bandText, parseTol, tolKey, traceLine, type ReviseKind } from "@/lib/domain/memo-gate";
 import type { Importance, MergePiece } from "@/lib/domain/merge";
 import type { AiDraftResult } from "@/lib/domain/writing";
+import type { PieceSentence } from "@/lib/domain/piece-sentence";
+import { SentenceBox } from "./sentence-box";
 import type { AiFixResult, VariantMode, VariantsActionResult } from "@/lib/domain/variants";
 import type { GuideArea } from "@/lib/domain/guide-bank";
 import type { LibraryArea } from "@/lib/domain/library";
@@ -77,6 +79,15 @@ export type ComposeAdapter = {
   variants: (text: string, mode: VariantMode, unit: LengthUnit, max: number) => Promise<VariantsActionResult>;
   tag: TagFn;
   addLibraryPiece?: (entryId: string) => Promise<{ error?: string }>;
+  /** N91 조각마다 문장 → 합치기 */
+  sentences: SentenceAdapter;
+};
+type SentenceOut = { ok: true; sentence: PieceSentence | null; sample?: boolean; notice?: string } | { ok: false; error: string };
+export type SentenceAdapter = {
+  list: () => Promise<PieceSentence[]>;
+  write: (pieceKey: string) => Promise<SentenceOut>;
+  save: (pieceKey: string, content: string) => Promise<SentenceOut>;
+  join: (keys: string[], unit: LengthUnit, max: number, tol: number) => Promise<AiDraftResult>;
 };
 
 export type ComposeStudent = { id: string; no: string; name: string; status: ComposeStatus };
@@ -93,7 +104,7 @@ const joinLight = (v: string) => v.replace(/[ \t]*\n+[ \t]*/g, " ");
 
 export function ComposeWorkspace({
   adapter, word, students, current, hrefBase, classes, classLabel, tabs, collectHref, collectLabel = "조각 모으기",
-  initial, unit: initialUnit, max: initialMax, confirmed, who, prov, aiOn, openCheck = false, startMode = "new", today,
+  initial, unit: initialUnit, max: initialMax, confirmed, who, prov, aiOn, openCheck = false, startMode = "join", today,
   similar, shared, keywordBoard, after,
 }: {
   adapter: ComposeAdapter;
@@ -119,7 +130,7 @@ export function ComposeWorkspace({
   prov?: ProvInit;
   aiOn: boolean;
   openCheck?: boolean;
-  startMode?: "new" | "append";
+  startMode?: "join" | "new" | "append";
   /** 오늘 (YYYY-MM-DD, 서버 기준 서울) */
   today: string;
   /** 세특 비슷한 문장 (N34 ④) */
@@ -257,8 +268,9 @@ export function ComposeWorkspace({
   });
 
   // ---------- 새로 쓰기 | 지금 글에 더하기 (N49b) ----------
-  const [modePick, setMode] = useState<"new" | "append">(startMode);
-  const mode = modePick === "append" && hasBody ? "append" : "new";
+  // N91: 조각마다 → 합치기(기본) | 한 번에 쓰기 | 지금 글에 더하기
+  const [modePick, setMode] = useState<"join" | "new" | "append">(startMode);
+  const mode = modePick === "append" && !hasBody ? "join" : modePick;
   const kept = hasBody ? measure(text.trim(), unit) : 0;
   const room = mode === "append" ? appendBand(band, kept) : null;
   const [busy, setBusy] = useState(false);
@@ -298,6 +310,58 @@ export function ComposeWorkspace({
     });
   };
   const stop = () => { req.current++; setBusy(false); };
+
+  // ---------- 조각마다 문장 → 합치기 (N91) ----------
+  const [sents, setSents] = useState<Record<string, PieceSentence>>({});
+  const [writingIds, setWritingIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let alive = true;
+    adapter.sentences.list().then((l) => { if (alive) setSents(Object.fromEntries(l.map((x) => [x.pieceKey, x]))); }).catch(() => undefined);
+    return () => { alive = false; };
+    // 학생이 바뀌면 부모가 key 로 새로 그린다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const putSent = (key: string, x: PieceSentence | null) => setSents((cur) => { const n = { ...cur }; if (x) n[key] = x; else delete n[key]; return n; });
+  const mark = (key: string, on: boolean) => setWritingIds((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n; });
+  const writeSentence = async (key: string) => {
+    mark(key, true);
+    const r = await adapter.sentences.write(key).catch(() => ({ ok: false as const, error: "문장을 쓰지 못했어요 · 다시 눌러 주세요" }));
+    mark(key, false);
+    if (!r.ok) { setError(r.error); return; }
+    putSent(key, r.sentence);
+    if (r.notice) setTrace(r.notice);
+  };
+  const saveSentence = async (key: string, content: string) => {
+    const r = await adapter.sentences.save(key, content).catch(() => ({ ok: false as const, error: "저장하지 못했어요" }));
+    if (!r.ok) return r.error;
+    putSent(key, r.sentence);
+    return null;
+  };
+  const noSentence = picked.filter((p) => !sents[p.id]?.content.trim());
+  const joinable = picked.filter((p) => sents[p.id]?.content.trim());
+  const writeMissing = async () => {
+    setError("");
+    const todo = noSentence.map((p) => p.id);
+    for (let i = 0; i < todo.length; i += 2) await Promise.all(todo.slice(i, i + 2).map(writeSentence));
+  };
+  const joinRun = () => {
+    if (!joinable.length || busy) return;
+    const id = ++req.current;
+    setError(""); setTrace(""); setBusy(true); setRunning(joinable.length);
+    start(async () => {
+      let r: AiDraftResult;
+      try { r = await adapter.sentences.join(joinable.map((p) => p.id), unit, max, tol); }
+      catch { r = { ok: false, error: "AI 처리 중 문제가 생겼어요. 다시 눌러 주세요" }; }
+      if (id !== req.current) return;
+      setBusy(false);
+      if (!r.ok) { setError(r.error); return; }
+      if (hasBody) bc.replace(r.text, "문장을 합쳤어요"); else setText(r.text);
+      pv.adopt(r);
+      gate.remember(r.text, r.gate);
+      setTrace([traceLine(r.gate, unit), r.notice].filter(Boolean).join(" · "));
+    });
+  };
+  const sentBusy = writingIds.size > 0;
 
   // ---------- 도구 줄 (근거 · 다른 버전 · 역량 보기 · 기재요령 · 보관함 · 성취수준 · 키워드 메뉴판) ----------
   const [competency, setCompetency] = useState(false);
@@ -369,13 +433,42 @@ export function ComposeWorkspace({
   );
 
   const modeToggle = (
-    <div role="radiogroup" aria-label="쓰는 방법" className="grid w-full grid-cols-2 rounded-control border border-line bg-[#fff] p-[3px] md:w-[308px]">
-      {(["new", "append"] as const).map((m) => (
+    <div role="radiogroup" aria-label="쓰는 방법" className="grid w-full grid-cols-3 rounded-control border border-line bg-[#fff] p-[3px] md:w-[400px]">
+      {(["join", "new", "append"] as const).map((m) => (
         <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={m === "append" && !hasBody} onClick={() => setMode(m)}
           className={cx("h-8 whitespace-nowrap rounded-[6px] text-[13px] disabled:opacity-40", mode === m ? "bg-key-soft font-bold text-key-strong" : "font-medium text-sub")}>
-          {m === "new" ? "새로 쓰기" : "지금 글에 더하기"}
+          {m === "join" ? "조각별 → 합치기" : m === "new" ? "한 번에 쓰기" : "지금 글에 더하기"}
         </button>
       ))}
+    </div>
+  );
+
+  const joinBtn = busy ? (
+    <GateProgress title="AI가 합치는 중" onStop={stop} line={`문장 ${running}개 · ${bandLabel} 안에 맞춰요`}
+      steps={[
+        { name: "① 문장 잇기", value: "잇는 중", state: "current" },
+        { name: "② 분량 맞추기", value: bandLabel, state: "todo" },
+      ]} />
+  ) : (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        {aiOn && noSentence.length > 0 && (
+          <button type="button" onClick={writeMissing} disabled={sentBusy}
+            className="inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-key bg-[#fff] px-4 text-[15px] font-bold text-key-strong hover:bg-key-soft disabled:opacity-50 md:h-10 md:text-[14px]">
+            <Sparkles size={15} aria-hidden /> {sentBusy ? `문장 쓰는 중 (${writingIds.size})` : `① 문장 없는 조각 ${noSentence.length}개 쓰기`}
+          </button>
+        )}
+        <button type="button" onClick={joinRun} disabled={!joinable.length || sentBusy}
+          className={cx("inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-4 text-[15px] font-bold md:h-10 md:text-[14px]",
+            !joinable.length || sentBusy ? "bg-line text-mute" : "bg-key text-white hover:bg-key-strong")}>
+          <Layers size={15} aria-hidden /> ② 문장 {joinable.length}개 합치기
+        </button>
+      </div>
+      <p className="text-[12px] text-sub break-keep">
+        고른 조각 {picked.length}개 중 문장 {joinable.length}개 · 문장은 거의 그대로 잇고 겹친 말만 정리해요
+        {noSentence.length > 0 && <span className="text-[#9A6400]"> · 문장 없는 조각 {noSentence.length}개는 빠져요</span>}
+        {confirmed && <span> · 확정한 글은 그대로 두고 확정 뒤에 쓴 문장만 이어요</span>}
+      </p>
     </div>
   );
 
@@ -390,7 +483,7 @@ export function ComposeWorkspace({
     <button type="button" onClick={run} disabled={!canRun}
       className={cx("inline-flex h-12 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-4 text-[15px] font-bold md:h-10 md:w-auto md:self-start md:text-[14px]",
         !canRun ? "bg-line text-mute" : mode === "new" && hasBody ? "bg-key-soft text-key-strong hover:bg-[#e3e7ff]" : "bg-key text-white hover:bg-key-strong")}>
-      <Sparkles size={15} aria-hidden /> {mainLabel(picked.length, mode, hasBody)}
+      <Sparkles size={15} aria-hidden /> {mainLabel(picked.length, mode === "append" ? "append" : "new", hasBody)}
     </button>
   );
 
@@ -415,7 +508,7 @@ export function ComposeWorkspace({
           <TargetPicker unit={unit} target={max} limit={limit} onChange={setTarget} />
           <TolPicker unit={unit} target={max} tol={tol} limit={limit} onChange={pickTol} />
         </div>
-        {mode === "new" && <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{bandLabel} 안에 맞춰요</span>}
+        {mode !== "append" && <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{bandLabel} 안에 맞춰요</span>}
       </div>
       {aiOn && <StyleLine area={styleArea} s={my} />}
       {mode === "append" && (room ? (
@@ -428,7 +521,7 @@ export function ComposeWorkspace({
           지금 글이 이미 {kept.toLocaleString()}{u}예요 · 더할 자리가 없어요
         </p>
       ))}
-      {mainBtn}
+      {mode === "join" ? joinBtn : mainBtn}
       {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
       {trace && !busy && <p className="text-[12px] font-medium tabular-nums text-sub break-keep">{trace}</p>}
 
@@ -585,7 +678,8 @@ export function ComposeWorkspace({
           <div className="flex flex-col gap-3.5 md:gap-5">
             <div className="grid gap-3.5 md:gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
               <ComposePieces all={all} visible={visible} selected={selected} setSelected={setSelected} onWeight={setWeight} onMove={move} onDelete={removePiece}
-                chips={chips} source={src} setSource={setSource} period={period} setPeriod={setPeriod} collectHref={collectHref} loading={loaded === null} />
+                chips={chips} source={src} setSource={setSource} period={period} setPeriod={setPeriod} collectHref={collectHref} loading={loaded === null}
+                below={mode === "join" ? (p) => <SentenceBox sentence={sents[p.id]} writing={writingIds.has(p.id)} aiOn={aiOn} onWrite={() => void writeSentence(p.id)} onSave={(c) => saveSentence(p.id, c)} /> : undefined} />
               {recordPane}
             </div>
             {bottom}

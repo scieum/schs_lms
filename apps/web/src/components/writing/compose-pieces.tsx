@@ -18,7 +18,9 @@ const MOBILE_SHOWN = 3;
 
 export type ComposePiece = MergePiece & { weight: Importance };
 
-export function ComposePieces({ all, visible, selected, setSelected, onWeight, onMove, onDelete, chips, source, setSource, period, setPeriod, collectHref, loading }: {
+export function ComposePieces({ all, visible, selected, setSelected, onWeight, onMove, onDelete, chips, source, setSource, period, setPeriod, collectHref, loading, below }: {
+  /** N91 조각마다 문장: 조각 행 아래 칸 */
+  below?: (p: ComposePiece) => React.ReactNode;
   /** 내 조각 지우기 (2026-10-22) — 없으면 버튼을 숨긴다 */
   onDelete?: (p: ComposePiece) => void;
   /** 이 학생 조각 전부 (교사가 정한 순서) */
@@ -120,7 +122,8 @@ export function ComposePieces({ all, visible, selected, setSelected, onWeight, o
             const body = act ? stripActivity(p.text) : p.text.trim();
             const must = p.weight === 3;
             return (
-              <li key={p.id} className={cx("flex gap-2.5 py-3", i > 0 && "border-t border-line", !more && i >= MOBILE_SHOWN && "max-md:hidden")}>
+              <li key={p.id} className={cx("flex flex-col gap-2 py-3", i > 0 && "border-t border-line", !more && i >= MOBILE_SHOWN && "max-md:hidden")}>
+               <div className="flex gap-2.5">
                 <label className="flex min-w-0 flex-1 cursor-pointer gap-2.5">
                   <input type="checkbox" className="peer sr-only" checked={on} onChange={() => toggle(p.id)} />
                   <span aria-hidden className={cx("mt-px flex size-5 shrink-0 items-center justify-center rounded-chip peer-focus-visible:ring-2 peer-focus-visible:ring-key",
@@ -153,6 +156,8 @@ export function ComposePieces({ all, visible, selected, setSelected, onWeight, o
                       className="flex size-6 items-center justify-center rounded-chip text-mute hover:bg-soft disabled:opacity-30"><ChevronDown size={15} /></button>
                   </span>
                 </span>
+               </div>
+                {below && on && below(p)}
               </li>
             );
           })}

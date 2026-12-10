@@ -4,8 +4,8 @@ import { MIN_RATIO, NEIS_MAX_BYTES, neisMax, resolveLength, type LengthUnit } fr
 import { recordMax, resolveRecordLength, type RecordArea } from "@/lib/domain/writing";
 import { libraryAreaOf } from "@/lib/domain/library";
 import type { KeywordMenu } from "@/lib/domain/behavior-keywords";
-import { fitSetuk, listSetukPieces, mergeSetuk, reviseSetuk, aiFixSetuk, variantsSetuk, tagSetuk, saveSetuk } from "@/app/(app)/teacher/setuk/actions";
-import { fitRecordAction, listRecordPieces, mergeRecordAction, reviseRecordAction, aiFixRecordAction, variantsRecordAction, tagRecord, saveRecord } from "@/app/(app)/teacher/write/actions";
+import { fitSetuk, listSetukPieces, mergeSetuk, reviseSetuk, aiFixSetuk, variantsSetuk, tagSetuk, saveSetuk, listSetukSentences, writeSetukSentence, saveSetukSentence, joinSetukSentences } from "@/app/(app)/teacher/setuk/actions";
+import { fitRecordAction, listRecordPieces, mergeRecordAction, reviseRecordAction, aiFixRecordAction, variantsRecordAction, tagRecord, saveRecord, listRecordSentences, writeRecordSentence, saveRecordSentence, joinRecordSentences } from "@/app/(app)/teacher/write/actions";
 import { pieceFromLibrary } from "@/app/(app)/teacher/library/actions";
 import { ComposeWorkspace, type ComposeAdapter } from "./compose-workspace";
 import { KeywordMenuCard, type BehaviorLog } from "./keyword-menu";
@@ -50,6 +50,12 @@ export function SetukCompose({ courseId, subject, shared, ...rest }: Shared & {
     variants: (text, mode, unit, max) => variantsSetuk({ courseId, studentId, text, mode, unit, max }),
     tag: (text, force) => tagSetuk({ courseId, studentId, text, force }),
     addLibraryPiece: async (id) => pieceFromLibrary({ id, target: { kind: "setuk", courseId, studentId } }),
+    sentences: {
+      list: () => listSetukSentences({ courseId, studentId }),
+      write: (pieceKey) => writeSetukSentence({ courseId, studentId, pieceKey }),
+      save: (pieceKey, content) => saveSetukSentence({ courseId, studentId, pieceKey, content }),
+      join: (keys, unit, max, tol) => joinSetukSentences({ courseId, studentId, keys, unit, max, tol }),
+    },
   };
   const capMax = capOf("bytes", NEIS_MAX_BYTES["세특"]);
   return <ComposeWorkspace {...rest} adapter={adapter} word="세특 글" shared={shared ? { ...shared, capMax } : undefined} />;
@@ -86,6 +92,12 @@ export function RecordCompose({ area, clubId, behavior, ...rest }: Omit<Shared, 
     variants: (text, mode, unit, max) => variantsRecordAction({ area, studentId, clubId, text, mode, unit, max }),
     tag: (text, force) => tagRecord({ area, studentId, clubId, text, force }),
     addLibraryPiece: async (id) => pieceFromLibrary({ id, target: { kind: "record", area, studentId, clubId } }),
+    sentences: {
+      list: () => listRecordSentences({ area, studentId, clubId }),
+      write: (pieceKey) => writeRecordSentence({ area, studentId, clubId, pieceKey }),
+      save: (pieceKey, content) => saveRecordSentence({ area, studentId, clubId, pieceKey, content }),
+      join: (keys, unit, max, tol) => joinRecordSentences({ area, studentId, clubId, keys, unit, max, tol }),
+    },
   };
   const keywordBoard = behavior
     ? ({ onApply, bodyEmpty }: { onApply: Parameters<typeof KeywordMenuCard>[0]["onApply"]; bodyEmpty: boolean }) => (

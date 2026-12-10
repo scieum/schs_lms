@@ -13,7 +13,8 @@ import { evidenceLogs } from "./data";
 import { lessonBackgroundFor } from "@/lib/server/lessons";
 import { forbiddenBlock } from "@/lib/domain/forbidden";
 import { readEvidence, type EvidenceResult } from "@/lib/server/ai/read-evidence";
-import { fitRecord, fixRecord, mergeRecord, revisePart, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { fitRecord, fixRecord, joinPieceSentences, mergeRecord, pieceSentence, revisePart, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { SENTENCE_MAX, sentenceScope, sentencesToJoin, type PieceSentence } from "@/lib/domain/piece-sentence";
 import { spliceRange, splitLocked } from "@/lib/domain/confirmed-lock";
 import { gateBand, type GateResult } from "@/lib/domain/length-gate";
 import { softenMemo } from "@/lib/server/ai/teacher-ai";
@@ -188,9 +189,12 @@ const toDraft = (r: { text: string; sample: boolean; notice?: string; gate?: Gat
   r.text ? { ok: true, text: r.text, sample: r.sample, notice: r.notice, gate: r.gate } : { ok: false, error: r.notice ?? "만들지 못했어요. 직접 고쳐 주세요" };
 
 /** 확정 글 잠금: 이 학생 이 영역의 올해 마지막 확정본 (서버가 다시 읽음) */
-async function confirmedRecord(area: RecordArea, studentId: string): Promise<string | null> {
+async function confirmedRecordRec(area: RecordArea, studentId: string): Promise<{ content: string; createdAt: string } | null> {
   const rs = (await repo.listRecordDrafts({ area, year: schoolYear(), studentIds: [studentId] })).filter((r) => r.status === "confirmed");
-  return rs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.content ?? null;
+  return rs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+}
+async function confirmedRecord(area: RecordArea, studentId: string): Promise<string | null> {
+  return (await confirmedRecordRec(area, studentId))?.content ?? null;
 }
 
 async function recordTarget(area: string, studentId: string, clubId?: string | null) {
@@ -456,4 +460,53 @@ export async function classWriteRecord(input: z.input<typeof ClassWriteSchema>):
       return { status: "done", bytes: measure(r.text, "bytes"), max, versionId: rec.id, sample: r.sample };
     },
   });
+}
+
+// ---------- 조각마다 문장 → 합치기 (Figma N91) ----------
+
+type SentenceResult = { ok: true; sentence: PieceSentence | null; sample?: boolean; notice?: string } | { ok: false; error: string };
+type RecordKey = { area: string; studentId: string; clubId?: string | null };
+
+export async function listRecordSentences(input: RecordKey): Promise<PieceSentence[]> {
+  const t = await recordTarget(input.area, input.studentId, input.clubId);
+  if ("error" in t) return [];
+  return repo.listPieceSentences(sentenceScope.record(t.area, input.clubId), input.studentId);
+}
+
+export async function writeRecordSentence(input: RecordKey & { pieceKey: string }): Promise<SentenceResult> {
+  const t = await recordTarget(input.area, input.studentId, input.clubId);
+  if ("error" in t) return { ok: false, error: t.error };
+  const piece = (await listRecordPieces(input)).find((p) => p.id === input.pieceKey);
+  if (!piece) return { ok: false, error: "조각을 찾지 못했어요 · 새로 고침 해 주세요" };
+  const r = await pieceSentence({ kind: t.area, context: t.clubName, student: t.student, piece });
+  await repo.audit(t.v.accountId, "record.piece_sentence", `${t.area} ${t.student.pseudonymId}`);
+  if (!r.text) return { ok: false, error: r.notice ?? "문장을 쓰지 못했어요" };
+  try {
+    const sentence = await repo.setPieceSentence(sentenceScope.record(t.area, input.clubId), input.studentId, input.pieceKey, r.text.slice(0, SENTENCE_MAX), t.v.accountId);
+    return { ok: true, sentence, sample: r.sample, notice: r.notice };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "남기지 못했어요" }; }
+}
+
+export async function saveRecordSentence(input: RecordKey & { pieceKey: string; content: string }): Promise<SentenceResult> {
+  const t = await recordTarget(input.area, input.studentId, input.clubId);
+  if ("error" in t) return { ok: false, error: t.error };
+  if (input.content.length > SENTENCE_MAX) return { ok: false, error: `문장은 ${SENTENCE_MAX.toLocaleString()}자까지예요` };
+  if (findIdentity(input.content, t.student).length) return { ok: false, error: "학생 이름·학번이 들어 있어요 · 지우고 저장해 주세요" };
+  try {
+    const sentence = await repo.setPieceSentence(sentenceScope.record(t.area, input.clubId), input.studentId, input.pieceKey, input.content, t.v.accountId);
+    return { ok: true, sentence };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "남기지 못했어요" }; }
+}
+
+export async function joinRecordSentences(input: RecordKey & { keys: string[]; unit: "bytes" | "chars"; max: number; tol?: number }): Promise<AiDraftResult> {
+  const t = await recordTarget(input.area, input.studentId, input.clubId);
+  if ("error" in t) return { ok: false, error: t.error };
+  const p = FitSchema.omit({ text: true }).safeParse(input);
+  if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
+  const [list, confirmed] = await Promise.all([repo.listPieceSentences(sentenceScope.record(t.area, input.clubId), input.studentId), confirmedRecordRec(t.area, t.student.id)]);
+  const picked = sentencesToJoin(input.keys.slice(0, 200), list, confirmed?.createdAt);
+  if (!picked.length) return { ok: false, error: confirmed ? "확정 뒤에 새로 쓴 조각 문장이 없어요 · 확정한 글은 AI가 다시 쓰지 않아요" : "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
+  const r = await joinPieceSentences({ kind: t.area, context: t.clubName, student: t.student, sentences: picked.map((x) => x.content), gate: recordGate(t.area, p.data), limit: recordMax(t.area, p.data.unit), keep: confirmed?.content });
+  await repo.audit(t.v.accountId, "record.join_sentences", `${t.area} ${t.student.pseudonymId} ${picked.length}`);
+  return toDraft(r);
 }

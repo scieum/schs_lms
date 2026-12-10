@@ -545,3 +545,76 @@ export async function tagCompetency(text: string, student: Student, opts: { forc
   const savedAt = await repo.saveCompetencyTags(student.id, hash, tags).catch(() => undefined);
   return { tags, label: "AI", savedAt };
 }
+
+// ---------- 조각마다 문장 → 합치기 (Figma N91, 2026-12-10) ----------
+// "조각으로 글을 써도 결국 계속 수정이 되는 형태"(사용자) → 조각 하나마다 문장을 따로 쓰고 남겨 두고, 마지막에 문장만 잇는다.
+
+const PIECE_RULES = `
+조각 한 개 문장 규칙:
+- <조각> 하나만으로 생기부 문장을 1~3문장 쓴다. 나중에 다른 조각 문장과 이어 붙이므로 이 조각의 사실만 담는다.
+- 조각 속 구체적인 사실(활동 이름, 과정, 개념, 수치, 결과, 변화)을 살리고 조각에 없는 내용은 쓰지 않는다.
+- 활동 이름은 첫 문장에 '활동명에서'처럼 한 번만 쓴다. 대괄호는 쓰지 않는다.
+- draft 에 문장만 넣는다.`;
+
+/** ① 조각 하나 → 생기부 문장 1~3개 (교사가 확인 · 고친 뒤 조각마다 남긴다) */
+export async function pieceSentence(input: { kind: WriteKind; context?: string; student: Student; piece: MergePiece }): Promise<WriteResult> {
+  const { student, piece } = input;
+  const pid = student.pseudonymId;
+  const text = scrubIdentity(piece.text, student, pid).text.trim();
+  if (!text) return { text: "", sample: false, notice: "조각이 비어 있어요" };
+  const len = measure(text, "chars");
+  const range: LengthRange = { unit: "chars", min: 20, max: Math.min(400, Math.max(120, Math.round(len * 1.6))), capped: false };
+  const content = [
+    `학생: ${pid}`,
+    input.context ? `${input.kind === "세특" ? "과목" : "동아리"}: ${input.context}` : null,
+    `분량: ${target(range)}`, "",
+    "<조각>", `(${piece.source}${piece.date ? ` ${piece.date}` : ""}) ${text}`, "</조각>",
+    input.kind === "세특" ? subjectStandards(input.context, text) || null : null,
+  ].filter((x) => x !== null).join("\n");
+  const r = await rewrite({ kind: input.kind, context: input.context, student, range, system: PIECE_RULES, content, guard: praisePrompt(null, evidenceAmount([text])), fallback: () => stripActivity(text) });
+  return { ...r, text: dropPseudonym(r.text, pid).trim() };
+}
+
+const JOIN_RULES = (range: LengthRange) => `
+문장 합치기 규칙:
+- <문장>은 교사가 조각마다 확인한 생기부 문장이다. 내용과 표현을 되도록 그대로 살려 한 문단으로 잇는다.
+- 순서는 주어진 대로 둔다. 문장 사이에 '또한', '이후', '특히', '~하며'처럼 잇는 말만 보태고, 같은 활동 이름 · 같은 말이 겹치면 한 번만 쓴다.
+- 새 사실 · 평가를 보태지 않는다. 문장을 통째로 빼지 않는다.
+- 분량: ${target(range)}. 넘치면 겹치는 말 · 꾸밈말부터 줄인다. 모자라도 새 내용은 만들지 않는다.
+- 한 문단, draft 에 최종본만 넣는다.`;
+
+/**
+ * ② 조각 문장 합치기: 문장은 거의 그대로 잇고 분량 게이트만 맞춘다.
+ * keep(확정본)이 있으면 한 글자도 안 바꾸고, 새 문장만 이어 뒤에 붙인다 (확정 글 잠금).
+ */
+export async function joinPieceSentences(input: { kind: WriteKind; context?: string; student: Student; sentences: string[]; gate: Gate; limit: number; keep?: string }): Promise<WriteResult> {
+  const { student } = input;
+  const pid = student.pseudonymId;
+  const whole = input.gate;
+  const keep = input.keep?.trim() ?? "";
+  const keptLen = keep ? measure(keep, whole.unit) : 0;
+  const gate = keep ? appendBand(whole, keptLen) : whole;
+  if (!gate) return { text: "", sample: false, notice: "확정한 글이 이미 목표 범위에 닿아 더할 자리가 없어요" };
+  const limit = Math.max(1, input.limit - (keep ? keptLen + 1 : 0));
+  const sents = input.sentences.map((s) => scrubIdentity(s, student, pid).text.trim()).filter(Boolean);
+  if (!sents.length) return { text: "", sample: false, notice: "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
+  const join = (t: string) => (keep ? `${keep} ${t.trim()}` : t.trim());
+  const range: LengthRange = { unit: gate.unit, min: gate.lo, max: gate.hi, capped: false };
+  const content = [
+    `학생: ${pid}`, `분량: ${target(range)}${keep ? " (새로 이을 글만 — 지금 글은 세지 않음)" : ""}`, "",
+    ...(keep ? ["<지금 글 — 고치지 않음>", scrubIdentity(keep, student, pid).text, "</지금 글>", "<문장>은 <지금 글> 바로 뒤에 붙는다. 지금 글에 있는 사실은 되풀이하지 않는다.", ""] : []),
+    "<문장>", ...sents.map((s, i) => `${i + 1}. ${s}`), "</문장>",
+  ].join("\n");
+  const r = await rewrite({ kind: input.kind, context: input.context, student, range, system: JOIN_RULES(range), content, fallback: () => sents.join(" "), keepLong: true });
+  if (r.sample || !r.text) {
+    const text = join(fitToMax(r.text || polishStyle(sents.join(" ")), { unit: gate.unit, max: limit }));
+    return { text, sample: true, notice: r.notice ?? "AI 없이 문장을 이어 붙였어요", gate: gateResult(text, whole, 0) };
+  }
+  const fit = await fitToGate({ kind: input.kind, context: input.context, student, text: dropPseudonym(r.text, pid), gate, limit, evidence: sents, keep: keep || undefined });
+  const text = join(fit.text);
+  return {
+    text, sample: false,
+    notice: [keep ? "확정한 앞부분은 그대로 두고 새 문장만 이어 붙였어요" : null, fit.notice].filter(Boolean).join(" · ") || undefined,
+    gate: gateResult(text, whole, fit.rounds, { thin: fit.thin, append: keep ? { kept: keptLen, added: measure(fit.text, whole.unit) } : undefined }),
+  };
+}
