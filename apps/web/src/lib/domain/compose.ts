@@ -178,6 +178,8 @@ export function withQuery(path: string, q: Record<string, string | string[] | un
 export const SETUK_PICK_COOKIE = "schs-setuk-pick";
 /** 동아리 글 짓기에서 마지막으로 본 동아리 · 학생 (id만) */
 export const CLUB_PICK_COOKIE = "schs-club-pick";
+/** 담임 글 짓기에서 마지막으로 본 탭 · 학생 (id만) */
+export const HOMEROOM_PICK_COOKIE = "schs-homeroom-pick";
 /** 기억해 둔 자리 쿠키 값 "a|b|c" → 칸들 (깨진 값이면 null) */
 export function readPick(raw: string | undefined): string[] | null {
   if (!raw) return null;

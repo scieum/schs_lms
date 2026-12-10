@@ -1,9 +1,11 @@
+import { cookies } from "next/headers";
 import { PageBody, PageHeader } from "@/components/shell/app-shell";
+import { RememberPick } from "@/components/writing/remember-pick";
 import { ButtonLink, Card } from "@/components/ui";
 import { homeroomStudents } from "@/lib/domain/activity";
 import { schoolYear } from "@/lib/domain/curriculum";
 import { classScope } from "@/lib/domain/common-activity";
-import { HOMEROOM_TABS, homeroomTab } from "@/lib/domain/compose";
+import { HOMEROOM_PICK_COOKIE, HOMEROOM_TABS, homeroomTab, readPick } from "@/lib/domain/compose";
 import { libraryAreaOf } from "@/lib/domain/library";
 import { DEFAULT_MENU, mergeMenu } from "@/lib/domain/behavior-keywords";
 import { seoulNow } from "@/lib/domain/night";
@@ -32,7 +34,10 @@ type Props = { searchParams: Promise<{ tab?: string; student?: string; check?: s
 // 행발은 900B("850~900B 유지" · 빠른 요청 "생활 장면 더"), 자율·자치 · 진로는 1,500B. 머리 버튼은 [누가기록](→ /homeroom/logs). 주소는 id만 (C3).
 export default async function HomeroomComposePage({ searchParams }: Props) {
   const v = await requireCan("record.write");
-  const q = await searchParams;
+  const q0 = await searchParams;
+  // 주소에 탭 · 학생이 없으면 마지막에 보던 탭 · 학생으로
+  const last = q0.tab || q0.student ? null : readPick((await cookies()).get(HOMEROOM_PICK_COOKIE)?.value);
+  const q = last ? { ...q0, tab: last[0] || undefined, student: last[1] || undefined } : q0;
   const h = v.kind === "teacher" ? v.teacher.homeroom : null;
 
   if (!h) {
@@ -88,6 +93,8 @@ export default async function HomeroomComposePage({ searchParams }: Props) {
   // 차시별 활동 (N43): 자율·자치 · 진로만 (행발은 없음)
 
   return (
+    <>
+    <RememberPick name={HOMEROOM_PICK_COOKIE} value={`${tab.key}|${sel.id}`} />
     <WorkspaceProvider key={area} scope={{ kind: "record", area, clubId: null }}>
       <ComposePanels check={<ClassCheckPanel />} write={<ClassWritePanel hrefBase={base} word={`${area === "자율·자치" ? "자율" : area} 글`} />} library={<LibraryPanel />}>
         <LibrarySaveProvider area={libraryAreaOf(area)} studentId={sel.id} who={{ name: sel.name, studentNo: sel.studentNo }}>
@@ -114,5 +121,6 @@ export default async function HomeroomComposePage({ searchParams }: Props) {
         </LibrarySaveProvider>
       </ComposePanels>
     </WorkspaceProvider>
+    </>
   );
 }
