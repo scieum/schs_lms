@@ -255,7 +255,17 @@ async function mergeOnce(input: { kind: WriteKind; context?: string; student: St
  * 교사가 AI 글을 읽고 보낸 수정 요청대로 다시 쓴다 (Sonnet) → 분량 게이트.
  * 근거(메모)가 있으면 같이 보내 요청이 새 내용을 원할 때 메모 안에서만 찾게 한다. 결과는 돌려주기만 — 교사가 "이걸로 바꾸기".
  */
-export async function reviseRecord(input: { kind: WriteKind; context?: string; student: Student; text: string; request: string; evidence?: string[]; gate: Gate; limit: number }): Promise<WriteResult> {
+export async function reviseRecord(input: { kind: WriteKind; context?: string; student: Student; text: string; request: string; evidence?: string[]; gate: Gate; limit: number; keep?: string }): Promise<WriteResult> {
+  // 확정 글 잠금: keep(확정본)은 한 글자도 안 바꾸고, 뒤에 더한 글(text)만 고쳐 붙인다
+  if (input.keep) {
+    const whole = input.gate;
+    const keptLen = measure(input.keep, whole.unit);
+    const band = appendBand(whole, keptLen) ?? { ...whole, target: 1, lo: 1, hi: Math.max(1, whole.hi - keptLen - 1) };
+    const r = await reviseRecord({ ...input, keep: undefined, gate: band, limit: Math.max(1, input.limit - keptLen - 1), evidence: [...(input.evidence ?? []), `(앞의 확정 글 — 고치지 않음) ${input.keep}`] });
+    if (!r.text) return r;
+    const text = `${input.keep} ${r.text.trim()}`;
+    return { ...r, text, notice: ["확정한 앞부분은 그대로 두고 더한 글만 고쳤어요", r.notice].filter(Boolean).join(" · "), gate: gateResult(text, whole, r.gate?.rounds ?? 0, { thin: r.gate?.thin }) };
+  }
   const { student, gate } = input;
   const pid = student.pseudonymId;
   const body = scrubIdentity(input.text.trim(), student, pid).text;
@@ -285,7 +295,52 @@ export async function reviseRecord(input: { kind: WriteKind; context?: string; s
   return { text: fit.text, sample: false, notice: fit.notice, gate: gateResult(fit.text, gate, fit.rounds, { thin: fit.thin }) };
 }
 
-export async function fitRecord(input: { kind: WriteKind; context?: string; student: Student; text: string; range: LengthRange; gate?: Gate; limit?: number; evidence?: string[] }): Promise<WriteResult> {
+/**
+ * 고른 부분만 고치기 (글 모아 보기 · 2026-12-10): 교사가 드래그한 부분(part)만 요청대로 다시 쓴다.
+ * 앞뒤 글은 보내되 고치지 않는다 — 바꾼 부분은 서버가 그 자리에 끼워 넣는다(spliceRange).
+ */
+export async function revisePart(input: { kind: WriteKind; context?: string; student: Student; before: string; part: string; after: string; request: string; evidence?: string[] }): Promise<WriteResult> {
+  const { student } = input;
+  const pid = student.pseudonymId;
+  const part = scrubIdentity(input.part.trim(), student, pid).text;
+  const request = scrubIdentity(input.request.trim(), student, pid).text || "더 자연스럽고 구체적으로 다듬어 주세요";
+  if (!part) return { text: "", sample: false, notice: "고칠 부분을 드래그해 골라 주세요" };
+  if (!aiEnabled()) return { text: "", sample: true, notice: "AI 키가 없어 고치지 못했어요" };
+  const evidence = (input.evidence ?? []).map((t) => scrubIdentity(t, student, pid).text.trim()).filter(Boolean);
+  const unit = "chars" as const;
+  const len = measure(part, unit);
+  const range: LengthRange = { unit, min: 1, max: Math.max(len * 2, len + 200), capped: false };
+  const content = [
+    `학생: ${pid}`, "",
+    "<앞 글 — 고치지 않음>", scrubIdentity(input.before, student, pid).text, "</앞 글>", "",
+    "<고칠 부분>", part, "</고칠 부분>", "",
+    "<뒤 글 — 고치지 않음>", scrubIdentity(input.after, student, pid).text, "</뒤 글>", "",
+    "<교사 요청>", request, "</교사 요청>",
+    ...(evidence.length ? ["", "<근거 메모>", ...evidence.map((e) => `- ${e}`), "</근거 메모>"] : []),
+  ].join("\n");
+  const system = `
+부분 고치기 규칙:
+- <고칠 부분>만 <교사 요청>대로 다시 쓴다. draft 에는 고친 부분 글만 넣는다(앞 글 · 뒤 글은 넣지 않는다).
+- 고친 글이 앞 글 끝과 뒤 글 시작에 자연스럽게 이어지게 한다. 고칠 부분이 문장 중간이면 문장 중간 조각으로 쓴다.
+- 분량은 요청이 없으면 고칠 부분과 비슷하게.
+- 본문과 <근거 메모>에 있는 사실 안에서만 쓴다. 근거에 없는 활동·수치·수상·평가는 만들지 않는다. 기재 금지 사항은 넣지 않는다.`;
+  const r = await rewrite({ kind: input.kind, context: input.context, student, range, system, content, fallback: () => input.part, keepLong: true });
+  if (r.sample || !r.text) return { ...r, text: r.sample ? "" : r.text };
+  return { text: dropPseudonym(r.text, pid).trim(), sample: false };
+}
+
+export async function fitRecord(input: { kind: WriteKind; context?: string; student: Student; text: string; range: LengthRange; gate?: Gate; limit?: number; evidence?: string[]; keep?: string }): Promise<WriteResult> {
+  // 확정 글 잠금: 확정본(keep)은 그대로, 뒤에 더한 글(text)만 남은 띠에 맞춘다
+  if (input.keep) {
+    const whole = input.gate ?? gateBand({ unit: input.range.unit, target: input.range.max, limit: input.limit ?? input.range.max });
+    const keptLen = measure(input.keep, whole.unit);
+    const band = appendBand(whole, keptLen);
+    if (!band) return { text: "", sample: false, notice: "확정한 글만으로 목표 분량에 닿아 AI가 맞출 자리가 없어요 · 더한 글은 직접 고쳐 주세요" };
+    if (!aiEnabled()) return { text: "", sample: true, notice: "AI 키가 없어 맞추지 못했어요" };
+    const fit = await fitToGate({ kind: input.kind, context: input.context, student: input.student, text: input.text.trim(), gate: band, limit: Math.max(1, (input.limit ?? whole.hi) - keptLen - 1), evidence: input.evidence ?? [input.text], keep: input.keep });
+    const text = `${input.keep} ${fit.text.trim()}`;
+    return { text, sample: false, notice: ["확정한 앞부분은 그대로 두고 더한 글만 맞췄어요", fit.notice].filter(Boolean).join(" · "), gate: gateResult(text, whole, fit.rounds, { thin: fit.thin }) };
+  }
   const { student, range } = input;
   const body = scrubIdentity(input.text.trim(), student, student.pseudonymId).text;
   if (!body) return { text: "", sample: false, notice: "본문이 비어 있어요" };

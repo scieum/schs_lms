@@ -170,7 +170,7 @@ export function LogBoard({ area, clubId, students, logs, today, aiOn = false }: 
                     <button type="button" onClick={() => toggle(s.id)} aria-pressed={on}
                       className={cx("flex w-full items-center gap-3 rounded-inner px-2.5 py-2.5 text-left", on ? "bg-key-soft" : "bg-white hover:bg-line")}>
                       <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-chip", on ? "bg-key text-white" : "border border-hair bg-[#fff]")}>{on && <Check size={13} strokeWidth={3} />}</span>
-                      <span className="w-12 shrink-0 tabular-nums text-[13px] text-mute">{makeStudentNo(s.grade, s.classNo, s.number)}</span>
+                      <span className="min-w-12 shrink-0 whitespace-nowrap tabular-nums text-[13px] text-mute">{makeStudentNo(s.grade, s.classNo, s.number)}</span>
                       <span className={cx("min-w-0 flex-1 truncate", on && "font-bold")}>{s.name}</span>
                       <span className="shrink-0 text-xs tabular-nums text-mute">{s.count}건</span>
                     </button>

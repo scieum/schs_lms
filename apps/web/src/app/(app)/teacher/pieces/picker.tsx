@@ -44,7 +44,7 @@ export function PiecesPicker({ students, selected, area }: { students: S[]; sele
           return (
             <li key={s.id}>
               <Link href={href(s.id)} aria-current={on ? "true" : undefined} className={cx("flex h-12 items-center gap-3 rounded-inner px-3", on ? "bg-key-soft/60" : "hover:bg-soft")}>
-                <span className={cx("w-12 shrink-0 text-[13px] tabular-nums", on ? "font-bold text-key-strong" : "text-mute")}>{s.label}</span>
+                <span className={cx("min-w-12 shrink-0 whitespace-nowrap text-[13px] tabular-nums", on ? "font-bold text-key-strong" : "text-mute")}>{s.label}</span>
                 <span className={cx("min-w-0 flex-1 truncate text-[15px]", on && "font-bold")}>{s.name}</span>
                 <span className={cx("shrink-0 text-[12px]", on ? "text-key-strong" : s.count ? "text-mute" : "text-faint")}>{s.count ? `조각 ${s.count}` : "조각 없음"}</span>
               </Link>

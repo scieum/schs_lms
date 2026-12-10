@@ -11,7 +11,8 @@ import { writeRecord } from "@/lib/server/ai/write-record";
 import { findIdentity, latestMemoByStudent, scrubIdentity, type AiDraftResult } from "@/lib/domain/writing";
 import { forbiddenBlock } from "@/lib/domain/forbidden";
 import { readEvidence, type EvidenceResult } from "@/lib/server/ai/read-evidence";
-import { fitRecord, fixRecord, mergeRecord, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { fitRecord, fixRecord, mergeRecord, revisePart, reviseRecord, tagCompetency, variantsRecord } from "@/lib/server/ai/merge-record";
+import { spliceRange, splitLocked } from "@/lib/domain/confirmed-lock";
 import { measure } from "@/lib/domain/length";
 import type { AiFixResult, VariantsActionResult } from "@/lib/domain/variants";
 import { listMemosWithPieces, memoPieces } from "@/lib/server/merge-pieces";
@@ -182,10 +183,20 @@ const MergeSchema = z.object({
 const keepText = (d: { append?: boolean; pieces: { id: string; text: string }[] }) => (d.append ? d.pieces.find((x) => x.id === "body")?.text.trim() || undefined : undefined);
 const FitSchema = z.object({ text: z.string().min(1, "본문이 비어 있어요").max(6000), unit: z.enum(["bytes", "chars"]), max: z.number().int().min(1), tol: z.number().int().min(0).max(300).optional() });
 /** 수정 요청 (N49): 교사가 AI 글에 보낸 한두 줄 */
-const ReviseSchema = FitSchema.extend({ request: z.string().trim().min(1, "고칠 점을 적어 주세요").max(300, "요청은 300자까지예요") });
+const ReviseSchema = FitSchema.extend({
+  request: z.string().trim().max(300, "요청은 300자까지예요"),
+  /** 고른 부분만 (글 모아 보기 드래그): text 안의 [start, end) */
+  part: z.object({ start: z.number().int().min(0), end: z.number().int().min(1) }).optional(),
+}).refine((d) => d.part || d.request, { message: "고칠 점을 적어 주세요" });
 const setukGate = (d: { unit: "bytes" | "chars"; max: number; tol?: number }) => gateBand({ unit: d.unit, target: d.max, tol: d.tol, limit: neisMax("세특", d.unit) });
 const toDraft = (r: { text: string; sample: boolean; notice?: string; gate?: GateResult }): AiDraftResult =>
   r.text ? { ok: true, text: r.text, sample: r.sample, notice: r.notice, gate: r.gate } : { ok: false, error: r.notice ?? "만들지 못했어요. 직접 고쳐 주세요" };
+
+/** 확정 글 잠금: 이 학생 이 과목의 마지막 확정본 (서버가 다시 읽음) */
+async function confirmedSetuk(courseId: string, studentId: string): Promise<string | null> {
+  const rs = (await repo.listSetukForStudent(studentId, [courseId])).filter((r) => r.courseId === courseId && r.status === "confirmed");
+  return rs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.content ?? null;
+}
 
 /** 내 담당 과목·반 학생인지 서버에서 다시 확인 */
 async function setukTarget(courseId: string, studentId: string) {
@@ -263,10 +274,15 @@ export async function mergeSetuk(input: { courseId: string; studentId: string } 
   const p = MergeSchema.safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
   const range = fitRange(resolveLength("세특", { unit: p.data.unit, max: p.data.max }));
+  // 확정 글 잠금: 지금 글이 확정본 + 더한 글이면 확정본은 그대로 두고(keep) 더한 글은 꼭 넣을 조각으로
+  const body = p.data.pieces.find((x) => x.id === "body");
+  const lock = body ? splitLocked(body.text, await confirmedSetuk(input.courseId, input.studentId)) : null;
+  if (lock && !p.data.append) p.data.pieces = p.data.pieces.map((x) => (x.id === "body" ? { ...x, id: "body-tail", source: "메모" as const, weight: 3 as const, text: lock.tail } : x));
+  const keep = lock && !p.data.append ? lock.keep : keepText(p.data);
   // 차시 메모(N43)가 있으면 그 차시 활동 내용을 배경으로 (학생 행동 아님)
   const lessonMemos = p.data.pieces.some((x) => x.source === "차시") ? await repo.listRecordMemos(lessonScope(`세특:${input.courseId}`), [t.student.id]) : [];
   const background = await lessonBackgroundFor(lessonMemos.map((m) => m.lessonItemId), p.data.pieces.filter((x) => x.source === "차시").map((x) => x.text), t.student);
-  const r = await mergeRecord({ kind: "세특", context: t.course.subject, student: t.student, pieces: p.data.pieces, range, tone: (await toneFor(p.data.level)) + (p.data.style ? styleTone(await repo.getWritingStyle(t.v.accountId, "세특")) : ""), level: await levelFor(p.data.level), keepOrder: p.data.keepOrder, background, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit), keep: keepText(p.data) });
+  const r = await mergeRecord({ kind: "세특", context: t.course.subject, student: t.student, pieces: p.data.pieces, range, tone: (await toneFor(p.data.level)) + (p.data.style ? styleTone(await repo.getWritingStyle(t.v.accountId, "세특")) : ""), level: await levelFor(p.data.level), keepOrder: p.data.keepOrder, background, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit), keep });
   await repo.audit(t.v.accountId, "setuk.ai_merge", `${t.course.subject} ${t.student.pseudonymId} ${p.data.pieces.length}조각`);
   if (!r.text) return toDraft(r);
   // AI 원안 (N38): 근거 표는 서버가 다시 읽은 조각으로 (지금 본문 조각은 교사 글)
@@ -283,7 +299,8 @@ export async function fitSetuk(input: { courseId: string; studentId: string } & 
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
   const range = fitRange(resolveLength("세특", { unit: p.data.unit, max: p.data.max }));
   const evidence = (await listSetukPieces(input)).map((x) => x.text);
-  const r = await fitRecord({ kind: "세특", context: t.course.subject, student: t.student, text: p.data.text, range, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit), evidence: [p.data.text, ...evidence] });
+  const lock = splitLocked(p.data.text, await confirmedSetuk(input.courseId, input.studentId));
+  const r = await fitRecord({ kind: "세특", context: t.course.subject, student: t.student, text: lock ? lock.tail : p.data.text, keep: lock?.keep, range, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit), evidence: [p.data.text, ...evidence] });
   await repo.audit(t.v.accountId, "setuk.ai_fit", `${t.course.subject} ${t.student.pseudonymId}`);
   return toDraft(r);
 }
@@ -295,7 +312,16 @@ export async function reviseSetuk(input: { courseId: string; studentId: string }
   const p = ReviseSchema.safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
   const evidence = (await listSetukPieces(input)).map((x) => x.text);
-  const r = await reviseRecord({ kind: "세특", context: t.course.subject, student: t.student, text: p.data.text, request: p.data.request, evidence, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit) });
+  const lock = splitLocked(p.data.text, await confirmedSetuk(input.courseId, input.studentId));
+  if (p.data.part) {
+    const { start, end } = p.data.part;
+    if (lock && start < p.data.text.indexOf(lock.keep) + lock.keep.length) return { ok: false, error: "확정한 앞부분은 AI가 고치지 않아요 · 뒤에 더한 글에서 골라 주세요" };
+    const r = await revisePart({ kind: "세특", context: t.course.subject, student: t.student, before: p.data.text.slice(0, start), part: p.data.text.slice(start, end), after: p.data.text.slice(end), request: p.data.request, evidence });
+    await repo.audit(t.v.accountId, "setuk.ai_revise_part", `${t.course.subject} ${t.student.pseudonymId}`);
+    const text = r.text ? spliceRange(p.data.text, start, end, r.text) : null;
+    return text ? { ok: true, text, sample: false } : { ok: false, error: r.notice ?? "고치지 못했어요 · 다시 골라 주세요" };
+  }
+  const r = await reviseRecord({ kind: "세특", context: t.course.subject, student: t.student, text: lock ? lock.tail : p.data.text, keep: lock?.keep, request: p.data.request, evidence, gate: setukGate(p.data), limit: neisMax("세특", p.data.unit) });
   // 감사 기록: 요청 글은 남기지 않는다 (이름이 들어 있을 수 있음)
   await repo.audit(t.v.accountId, "setuk.ai_revise", `${t.course.subject} ${t.student.pseudonymId}`);
   return toDraft(r);
@@ -314,6 +340,7 @@ export async function aiFixSetuk(input: { courseId: string; studentId: string; b
   if (!t) return { ok: false, error: "내 담당 과목·반 학생만 쓸 수 있어요" };
   const p = FixSchema.safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
+  if (splitLocked(p.data.text, await confirmedSetuk(input.courseId, input.studentId))) return { ok: false, error: "확정한 글 뒤에 더한 글이 있어요 · 확정한 앞부분은 AI가 고치지 않아요. 맞추기나 수정 요청을 써 주세요" };
   const range = resolveLength("세특", { unit: p.data.unit, max: p.data.max });
   const praise = p.data.praise ? { level: isLevel(p.data.praise.level) ? p.data.praise.level : null, evidence: p.data.praise.evidence } : undefined;
   const r = await fixRecord({ kind: "세특", context: t.course.subject, student: t.student, text: p.data.text, range, praise });
@@ -327,6 +354,7 @@ export async function variantsSetuk(input: { courseId: string; studentId: string
   if (!t) return { ok: false, error: "내 담당 과목·반 학생만 쓸 수 있어요" };
   const p = VarSchema.safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
+  if (splitLocked(p.data.text, await confirmedSetuk(input.courseId, input.studentId))) return { ok: false, error: "확정한 글 뒤에 더한 글이 있어요 · 확정한 앞부분은 AI가 고치지 않아요. 맞추기나 수정 요청을 써 주세요" };
   const range = fitRange(resolveLength("세특", { unit: p.data.unit, max: p.data.max }));
   const r = await variantsRecord({ kind: "세특", context: t.course.subject, student: t.student, text: p.data.text, mode: p.data.mode, range });
   await repo.audit(t.v.accountId, "setuk.ai_variants", `${t.course.subject} ${t.student.pseudonymId} ${p.data.mode}`);

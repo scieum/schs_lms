@@ -705,7 +705,7 @@ function StudentSwitcher({ classes, classLabel, students, current, pos, status, 
               {findStudents(students, find).map((s) => (
                 <button key={s.id} type="button" role="option" aria-selected={s.id === current} onClick={() => { setNames(false); if (s.id !== current) onGo(hrefOf(s.id)); }}
                   className={cx("flex h-10 w-full items-center gap-2 rounded-control px-2.5 text-left", s.id === current ? "bg-key-soft text-key-strong" : "hover:bg-soft")}>
-                  <span className="w-12 shrink-0 text-[12px] tabular-nums text-mute">{s.no}</span>
+                  <span className="min-w-12 shrink-0 whitespace-nowrap text-[12px] tabular-nums text-mute">{s.no}</span>
                   <span className={cx("min-w-0 flex-1 truncate text-[14px]", s.id === current ? "font-bold" : "font-medium")}>{s.name}</span>
                   <span className={cx("inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-chip px-1.5 text-[11px] font-bold", STATUS_CHIP[s.status])}>{s.status}</span>
                 </button>

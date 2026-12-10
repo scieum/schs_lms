@@ -43,7 +43,7 @@ export function StudentPicker({ students, selected, tab }: { students: S[]; sele
             <li key={s.id}>
               <Link href={`/teacher/counseling?student=${s.id}${tab !== "counsel" ? `&tab=${tab}` : ""}`} aria-current={on ? "true" : undefined}
                 className={cx("flex h-12 items-center gap-3 rounded-inner px-3", on ? "bg-key-soft/60" : "hover:bg-soft")}>
-                <span className={cx("w-12 shrink-0 text-[13px] tabular-nums", on ? "font-bold text-key-strong" : "text-mute")}>{s.label}</span>
+                <span className={cx("min-w-12 shrink-0 whitespace-nowrap text-[13px] tabular-nums", on ? "font-bold text-key-strong" : "text-mute")}>{s.label}</span>
                 <span className={cx("min-w-0 flex-1 truncate text-[15px]", on && "font-bold")}>{s.name}</span>
                 <span className="shrink-0 text-[12px] text-mute">{s.count ? `상담 ${s.count}` : "기록 없음"}</span>
               </Link>

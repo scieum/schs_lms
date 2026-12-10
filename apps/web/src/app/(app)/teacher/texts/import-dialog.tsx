@@ -81,7 +81,7 @@ function ImportDialog({ scope, onClose }: { scope: ScopeArg; onClose: () => void
               {pv.rows.map((r) => (
                 <li key={r.line} className="flex flex-col gap-1 border-t border-soft px-3.5 py-2.5 first:border-0">
                   <div className="flex items-center gap-2 text-[13px]">
-                    <span className="w-12 shrink-0 tabular-nums text-mute">{r.studentNo}</span>
+                    <span className="min-w-12 shrink-0 whitespace-nowrap tabular-nums text-mute">{r.studentNo}</span>
                     <b className="min-w-0 flex-1 truncate">{r.name}</b>
                     <span className={cx("shrink-0 tabular-nums", r.over ? "font-bold text-[#9a6400]" : "text-mute")}>{r.bytes.toLocaleString("ko-KR")} / {pv.maxBytes.toLocaleString("ko-KR")}B</span>
                     <span className={cx("shrink-0 rounded-chip px-1.5 py-0.5 text-[11px] font-bold", r.problem ? "bg-bad-soft text-bad" : r.replaces ? "bg-wait-soft text-[#9a6400]" : "bg-ok-soft text-ok")}>

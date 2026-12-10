@@ -29,7 +29,7 @@ export function ClassWriteRow({ row, no, name, memos, href, memoHref, ended, onR
 
   const body = (
     <>
-      <span className="w-12 shrink-0 text-[13px] tabular-nums text-mute">{no}</span>
+      <span className="min-w-12 shrink-0 whitespace-nowrap text-[13px] tabular-nums text-mute">{no}</span>
       <span className={cx("min-w-0 truncate text-[15px] font-medium @lg:text-[14px]", row.state === "skipped" && "text-sub")}>{name}</span>
       <span className="hidden shrink-0 whitespace-nowrap text-[12px] text-mute @lg:inline">메모 {memos}개</span>
       <span className="flex-1" />

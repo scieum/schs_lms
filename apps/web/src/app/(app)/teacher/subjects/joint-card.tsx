@@ -223,7 +223,7 @@ function OwnPicker({ students, grade, picked, onChange }: { students: PickStuden
           <li key={s.id} className="border-t border-soft first:border-0">
             <label className="flex h-11 cursor-pointer items-center gap-3 px-3 hover:bg-soft">
               <input type="checkbox" checked={set.has(s.id)} onChange={() => toggle(s.id)} className="size-4 accent-[#536DFE]" />
-              <span className="w-12 text-[13px] text-mute">{s.studentNo}</span>
+              <span className="min-w-12 shrink-0 whitespace-nowrap text-[13px] text-mute">{s.studentNo}</span>
               <span className="text-[15px] font-medium">{s.name}</span>
             </label>
           </li>

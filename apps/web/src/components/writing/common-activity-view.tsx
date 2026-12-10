@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, FileSpreadsheet, FileUp, Files, Paperclip, Scissors, Sparkles, Users, X } from "lucide-react";
@@ -225,7 +225,11 @@ export function CommonActivityView({ activity, students, made, label }: {
   };
 
   const firstError = [...failed.values()][0];
-  const visible = all ? students : students.slice(0, SHOWN);
+  // 이 활동 조각이 이미 있는 학생은 아래로 따로 (서버가 준 made 기준이라 만드는 중에 줄이 튀지 않음)
+  const hadPiece = new Set(made);
+  const ordered = [...students.filter((s) => !hadPiece.has(s.id)), ...students.filter((s) => hadPiece.has(s.id))];
+  const firstHad = ordered.find((s) => hadPiece.has(s.id))?.id;
+  const visible = all ? ordered : ordered.slice(0, SHOWN);
   const fileMode = mode === "each" || mode === "split";
   // 못 맞춘 파일을 위로
   const shownUps = [...unknown, ...ups.filter((u) => u.studentId)];
@@ -315,7 +319,7 @@ export function CommonActivityView({ activity, students, made, label }: {
           <p className="rounded-inner bg-bg py-6 text-center text-[13px] text-mute">이 범위에 학생이 없어요</p>
         ) : (
           <div>
-            <div className="hidden rounded-control bg-bg px-4 py-2.5 text-[13px] text-mute md:grid md:grid-cols-[56px_minmax(64px,1fr)_minmax(0,1.6fr)_88px] md:gap-3">
+            <div className="hidden rounded-control bg-bg px-4 py-2.5 text-[13px] text-mute md:grid md:grid-cols-[96px_minmax(64px,1fr)_minmax(0,1.6fr)_88px] md:gap-3">
               <span>학번</span><span>이름</span><span>자료</span><span>상태</span>
             </div>
             <ul>
@@ -324,9 +328,15 @@ export function CommonActivityView({ activity, students, made, label }: {
                 const st = status(s.id);
                 const chip = st ? <span className={cx("whitespace-nowrap rounded-chip px-1.5 py-0.5 text-[12px] font-bold", STATUS_CHIP[st])} title={failed.get(s.id)}>{st}</span> : <span className="text-[13px] text-faint">—</span>;
                 return (
-                  <li key={s.id} className="flex flex-col gap-1.5 border-t border-line py-3 first:border-0 md:grid md:grid-cols-[56px_minmax(64px,1fr)_minmax(0,1.6fr)_88px] md:items-center md:gap-3 md:border-line md:px-4 md:first:border-0">
+                  <Fragment key={s.id}>
+                  {s.id === firstHad && (
+                    <li className="mt-3 flex items-center gap-2 rounded-control bg-bg px-3 py-2 text-[13px] font-bold text-sub md:px-4">
+                      이미 조각이 있는 학생 <span className="font-normal text-mute">{students.filter((x) => hadPiece.has(x.id)).length}명</span>
+                    </li>
+                  )}
+                  <li className="flex flex-col gap-1.5 border-t border-line py-3 first:border-0 md:grid md:grid-cols-[96px_minmax(64px,1fr)_minmax(0,1.6fr)_88px] md:items-center md:gap-3 md:border-line md:px-4 md:first:border-0">
                     <span className="flex items-center gap-2 md:contents">
-                      <span className="w-12 shrink-0 tabular-nums text-[13px] text-mute md:w-auto">{s.studentNo}</span>
+                      <span title={s.studentNo} className="min-w-12 max-w-[96px] shrink-0 truncate whitespace-nowrap tabular-nums text-[13px] text-mute">{s.studentNo}</span>
                       <span className="min-w-0 flex-1 truncate text-[15px] font-medium md:flex-none">{s.name}</span>
                       <span className="shrink-0 md:hidden">{chip}</span>
                     </span>
@@ -338,6 +348,7 @@ export function CommonActivityView({ activity, students, made, label }: {
                     </span>
                     <span className="hidden md:block">{chip}</span>
                   </li>
+                  </Fragment>
                 );
               })}
             </ul>

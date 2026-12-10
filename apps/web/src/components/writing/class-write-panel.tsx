@@ -130,7 +130,7 @@ function Start({ hrefBase, word }: { hrefBase: string; word: string }) {
             <div key={s.id} className="flex min-h-12 items-center gap-3 border-t border-soft px-4 py-2 first:border-t-0 @[640px]:min-h-11 @[640px]:first:border-t">
               {can ? <PickBox on={on} onClick={() => toggle(s.id)} label={`${s.name} 고르기`} />
                 : <span aria-label="고를 수 없음" className="size-[18px] shrink-0 rounded-[4px] border-[1.5px] border-line bg-soft" />}
-              <span className="w-12 shrink-0 text-[13px] tabular-nums text-mute @[640px]:w-14">{s.no}</span>
+              <span className="min-w-12 shrink-0 whitespace-nowrap text-[13px] tabular-nums text-mute @[640px]:min-w-14">{s.no}</span>
               <span className={cx("min-w-0 truncate text-[15px] font-bold @[640px]:w-16 @[640px]:shrink-0 @[640px]:text-[14px] @[640px]:font-medium", !on && "text-mute")}>{s.name}</span>
               <span className={cx("shrink-0 whitespace-nowrap text-[13px] @[640px]:w-20", s.memos ? "text-sub @[640px]:text-ink" : "text-faint")}>
                 <span className="@[640px]:hidden">메모 {s.memos || "—"}</span><span className="hidden @[640px]:inline">{s.memos ? `${s.memos}개` : "없음"}</span>

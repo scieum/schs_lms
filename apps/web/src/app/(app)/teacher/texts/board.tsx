@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,8 +14,8 @@ import {
   type LogRow, type TextRow, type TextsTab, type TextsWho,
 } from "@/lib/domain/texts-view";
 import { textsCopyLog } from "./actions";
-import { saveSetuk } from "@/app/(app)/teacher/setuk/actions";
-import { saveRecord } from "@/app/(app)/teacher/write/actions";
+import { reviseSetuk, saveSetuk } from "@/app/(app)/teacher/setuk/actions";
+import { reviseRecordAction, saveRecord } from "@/app/(app)/teacher/write/actions";
 import { neisBytes } from "@/lib/domain/length";
 
 // 글 모아 보기 (Figma N49 (d) PC 576:14499 · 모바일 577:9472): 머리 동작 · 범위 고르기 · 행(PC 글 전체 / 모바일 3줄 + 펼치기).
@@ -210,6 +210,27 @@ function EditBox({ r, max, scope, onDone }: { r: TextRow; max: number; scope: Sc
   const [busy, setBusy] = useState(false);
   const confirmed = r.status === "confirmed";
   const bytes = neisBytes(text);
+  // N90: 드래그한 부분만 AI로 고치기 (확정 앞부분 잠금은 서버가 판정)
+  const [part, setPart] = useState<{ start: number; end: number } | null>(null);
+  const [ask, setAsk] = useState("");
+  const [undo, setUndo] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const pick = (e: SyntheticEvent<HTMLTextAreaElement>) => {
+    const { selectionStart: s, selectionEnd: t } = e.currentTarget;
+    setPart(t > s && text.slice(s, t).trim() ? { start: s, end: t } : null);
+  };
+  const runAi = async () => {
+    if (!part && !ask.trim()) return setError("고칠 점을 적거나, 고칠 부분을 드래그해 주세요");
+    setBusy(true); setError(""); setNotice("");
+    const base = { studentId: r.id, text, request: ask.trim(), unit: "bytes" as const, max, ...(part ? { part } : {}) };
+    let res: { ok: boolean; text?: string; error?: string; notice?: string };
+    try {
+      res = scope.kind === "setuk" ? await reviseSetuk({ courseId: scope.courseId, ...base }) : await reviseRecordAction({ area: scope.area, clubId: scope.clubId, ...base });
+    } catch { res = { ok: false, error: "AI가 고치지 못했어요 · 다시 눌러 주세요" }; }
+    setBusy(false);
+    if (!res.ok || !res.text) return setError(res.error ?? "AI가 고치지 못했어요");
+    setUndo(text); setText(res.text); setPart(null); setNotice(res.notice ?? "");
+  };
   const save = async () => {
     if (confirmed && bytes > max) return setError(`${max.toLocaleString()}B를 넘었어요 (지금 ${bytes.toLocaleString()}B). 줄여서 저장하거나 쓰러 가기에서 확정해 주세요`);
     setBusy(true); setError("");
@@ -227,11 +248,31 @@ function EditBox({ r, max, scope, onDone }: { r: TextRow; max: number; scope: Sc
   };
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
-      <textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-label={`${r.name} 글`} disabled={busy}
+      <textarea value={text} onChange={(e) => { setText(e.target.value); setPart(null); }} onSelect={pick} onMouseUp={pick} onKeyUp={pick} onTouchEnd={pick} autoFocus aria-label={`${r.name} 글`} disabled={busy}
         className="min-h-28 w-full resize-y rounded-control border-2 border-key bg-[#fff] px-3 py-2.5 text-[15px] leading-6 [field-sizing:content] focus:outline-none md:text-[14px]" />
+      <div className="flex flex-col gap-2 rounded-control bg-bg p-2.5 md:flex-row md:items-center">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded bg-[#e6f6fb] px-1.5 py-0.5 text-[11px] font-bold text-[#0e7c9b]">AI</span>
+          {part && <span className="whitespace-nowrap rounded bg-key-soft px-1.5 py-0.5 text-[12px] font-bold text-key">고른 부분 {(part.end - part.start).toLocaleString()}자</span>}
+        </div>
+        <div className="flex min-w-0 flex-1 gap-2">
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void runAi(); } }} disabled={busy} maxLength={300}
+            placeholder={part ? "고칠 점 (비우면 자연스럽게 다듬기)" : "고칠 점 · 일부만은 드래그"} aria-label="AI에게 고칠 점"
+            className="h-11 min-w-0 flex-1 rounded-control border border-hair bg-[#fff] px-3 text-[15px] md:h-8 md:text-[13px]" />
+          <button type="button" onClick={runAi} disabled={busy} className="h-11 shrink-0 whitespace-nowrap rounded-control bg-key px-3.5 text-[15px] font-bold text-[#fff] disabled:opacity-50 md:h-8 md:text-[13px]">
+            {busy ? "고치는 중…" : part ? "고른 부분 고치기" : "AI로 고치기"}
+          </button>
+        </div>
+      </div>
+      {(notice || undo !== null) && (
+        <p className="flex items-center gap-2 text-[13px] text-mute">
+          <span className="min-w-0 flex-1">{notice || "AI가 고쳤어요 · 확인하고 저장해 주세요"}</span>
+          {undo !== null && <button type="button" onClick={() => { setText(undo); setUndo(null); setNotice(""); }} className="shrink-0 whitespace-nowrap font-bold text-key">되돌리기</button>}
+        </p>
+      )}
       <div className="flex flex-col gap-2 md:flex-row md:items-center">
         <p className="flex-1 text-[13px] text-mute">
-          <span className={cx("font-bold", TONE[bytesTone(bytes, max)])}>{bytesLabel(bytes)}</span> · {confirmed ? "확정 글은 저장하면 새 확정본으로 남아요 · 이전 글은 기록에 그대로" : "임시 저장으로 남아요"}
+          <span className={cx("font-bold", TONE[bytesTone(bytes, max)])}>{bytesLabel(bytes)}</span><span className="hidden md:inline"> · 드래그한 부분만 AI가 고쳐요</span> · {confirmed ? "저장하면 새 확정본으로 남아요" : "저장해야 남아요"}
         </p>
         <div className="flex gap-2">
           <button type="button" onClick={onDone} disabled={busy} className="h-11 flex-1 whitespace-nowrap rounded-control border border-hair bg-[#fff] px-3.5 text-[15px] font-bold md:h-8 md:flex-none md:text-[13px]">취소</button>
