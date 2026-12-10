@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent 
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, Download, Pencil, Printer } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, Download, Pencil, Printer, Send } from "lucide-react";
 import { cx } from "@/components/ui";
 import { ExcelExport } from "@/components/writing/excel-export";
 import { ImportButton } from "./import-dialog";
@@ -118,10 +118,29 @@ export function TextsActions({ tab, rows, logs, excel, disabled, mobile }: {
       toast.show("복사하지 못했어요 · 다시 눌러 주세요", true);
     }
   };
+  // 나이스 입력 버튼(북마클릿)이 읽는 schs-neis/1 자료 — 확정 글만. 받아 오는 동안에도 누른 순간의 권한이 살도록 Promise 로 넘긴다
+  const neisHref = excel?.kind === "modal" ? (excel.scope.kind === "setuk"
+    ? `/teacher/setuk/export?course=${encodeURIComponent(excel.scope.courseId)}${excel.scope.section ? `&section=${encodeURIComponent(excel.scope.section)}` : ""}`
+    : `/teacher/write/export?area=${encodeURIComponent(excel.scope.area)}${excel.scope.clubId ? `&club=${encodeURIComponent(excel.scope.clubId)}` : ""}`) : null;
+  const copyNeis = async () => {
+    if (!neisHref || disabled) return;
+    const text = fetch(neisHref, { cache: "no-store" }).then(async (r) => { if (!r.ok) throw new Error(await r.text()); return r.text(); });
+    try {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
+      else await navigator.clipboard.writeText(await text);
+      const n = (JSON.parse(await text) as { students: unknown[] }).students.length;
+      toast.show(`확정 ${n}명 복사했어요 · 나이스 화면에서 '나이스 입력'을 눌러 붙여 넣으세요`);
+    } catch (e) {
+      toast.show(e instanceof Error && e.message && !/clipboard|Document/i.test(e.message) ? e.message : "복사하지 못했어요 · 다시 눌러 주세요", true);
+    }
+  };
   const btn = cx("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-hair bg-[#fff] font-medium",
     mobile ? "h-11 flex-1 text-[15px]" : "h-8 px-3 text-[13px]", disabled ? "pointer-events-none text-faint" : "text-ink hover:bg-soft");
   return (
     <div className={mobile ? "grid grid-cols-2 gap-2 md:hidden" : "hidden gap-2 md:flex"}>
+      {neisHref && <button type="button" onClick={copyNeis} disabled={disabled} aria-disabled={disabled} title="확정한 글만 · 나이스 화면의 '나이스 입력' 창에 붙여 넣어요"
+        className={cx("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-bold", mobile ? "col-span-2 h-11 text-[15px]" : "h-8 px-3 text-[13px]", disabled ? "pointer-events-none bg-soft text-faint" : "bg-key text-[#fff] hover:bg-key-strong")}>
+        <Send size={mobile ? 16 : 14} /> 나이스로 복사</button>}
       <button type="button" onClick={copyAll} disabled={disabled} aria-disabled={disabled} className={btn}><Copy size={mobile ? 16 : 14} /> 모두 복사</button>
       {excel?.kind === "link" ? (
         <a href={excel.href} download aria-disabled={disabled} className={btn}><Download size={mobile ? 16 : 14} /> 엑셀로 받기</a>

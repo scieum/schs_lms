@@ -6,7 +6,7 @@
 // 서버로 아무것도 보내지 않는다.
 (() => {
   // 같은 화면에서 예전 버전 북마클릿을 누른 적이 있으면 그 창을 지우고 새 버전으로 다시 만든다 (v0.2.7)
-  const VERSION = "0.2.9";
+  const VERSION = "0.2.10";
   if (window.__schsBm) {
     if (window.__schsBm.v === VERSION) return window.__schsBm.open();
     document.getElementById("schs-neis-bookmarklet")?.remove();
@@ -183,7 +183,7 @@
       say(q(".loadMsg"), []);
       render();
     } catch (err) {
-      say(q(".loadMsg"), [[err instanceof SyntaxError ? "쌤기부 › 나이스 입력에서 '복사'를 먼저 눌러 주세요" : err.message, "bad"]]);
+      say(q(".loadMsg"), [[err instanceof SyntaxError ? (text.trim() ? "글만 복사된 자료예요 · 쌤기부 글 모아 보기에서 '나이스로 복사'를 눌러 주세요" : "쌤기부 글 모아 보기에서 '나이스로 복사'를 먼저 눌러 주세요") : err.message, "bad"]]);
     }
   }
 
@@ -443,7 +443,7 @@
       <div class="p" role="dialog" aria-label="SCHS 나이스 입력">
         <div class="top"><span class="t">SCHS 나이스 입력</span><span class="v">v${VERSION}</span><button class="x" aria-label="닫기">×</button></div>
         <div class="load">
-          <textarea class="paste" aria-label="복사한 자료" placeholder="쌤기부 › 나이스 입력에서 '복사'한 자료를 여기에 붙여 넣기 (Ctrl+V)"></textarea>
+          <textarea class="paste" aria-label="복사한 자료" placeholder="쌤기부 글 모아 보기 '나이스로 복사' 자료를 여기에 붙여 넣기 (Ctrl+V)"></textarea>
           <div class="row" style="margin-top:8px"><button class="link clip">클립보드에서 읽기</button><span class="msg loadMsg"></span></div>
         </div>
         <div class="data" hidden style="display:flex;flex-direction:column;gap:12px">
