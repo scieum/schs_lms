@@ -13,15 +13,18 @@ type Found = { matched: RosterStudent[]; unmatched: string[]; duplicates: number
  * 명단_양식.xlsx → 학번·학년반번호·이름으로 이 화면에서 고를 수 있는 학생(pool) 안에서 찾기 → 확인 후 선택에 더한다.
  * 저장은 화면의 저장 버튼이 한다.
  */
-export function StudentListImport({ pool, picked, onAdd, grade, className }: {
+export function StudentListImport({ pool, picked, onAdd, grade, className, alwaysOpen }: {
   pool: RosterStudent[];
   picked: Iterable<string>;
   onAdd: (ids: string[]) => void;
   /** 한 학년만 고르는 화면이면 반·번호만 있어도 찾는다 */
   grade?: number;
   className?: string;
+  /** 처음부터 펼쳐 둔다 (N93 프로그램 대상 학생): 접는 버튼 없이 "엑셀로 넣기" 제목 + 버튼 줄 */
+  alwaysOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  const open = alwaysOpen || opened;
   const [found, setFound] = useState<Found | null>(null);
   const [drop, setDrop] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -51,11 +54,14 @@ export function StudentListImport({ pool, picked, onAdd, grade, className }: {
 
   return (
     <div className={cx("flex w-full flex-col gap-2.5", className)}>
-      <Button type="button" kind="outline" size="sm" className="self-start" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        <FileUp size={14} /> 엑셀로 넣기
-      </Button>
+      {!alwaysOpen && (
+        <Button type="button" kind="outline" size="sm" className="self-start" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+          <FileUp size={14} /> 엑셀로 넣기
+        </Button>
+      )}
       {open && (
         <div className="flex w-full flex-col gap-2.5 rounded-inner border border-line bg-[#fff] p-3.5">
+          {alwaysOpen && <p className="text-[13px] font-bold text-sub">엑셀로 넣기</p>}
           <ExcelButtons kind="list" onPick={read} busy={reading} error={error} />
 
           {found && (

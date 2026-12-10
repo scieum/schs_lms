@@ -500,7 +500,7 @@ export function ProgramForm({ students, teachers, ownerId, today, end, aiOn, ini
                 </ul>
               )}
             </div>
-            <StudentListImport pool={students} picked={targets} onAdd={(ids) => setTargets([...new Set([...targets, ...ids])])} className="self-start" />
+            <StudentListImport pool={students} picked={targets} onAdd={(ids) => setTargets([...new Set([...targets, ...ids])])} alwaysOpen />
             {targets.length > 0 && (
               <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
                 {targets.map((id) => (

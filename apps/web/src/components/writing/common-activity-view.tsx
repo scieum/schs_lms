@@ -313,6 +313,37 @@ export function CommonActivityView({ activity, students, made, label, originals 
             </span>
           </div>
         )}
+        {/* 이미 조각을 만든 학생 (N94 2070:405 · 2070:443): 서버가 준 made 기준 · 원본이 있으면 [원본 ›] */}
+        {hadPiece.size > 0 && (
+          <div>
+            <p className="flex items-center gap-1.5 rounded-control bg-bg px-3.5 py-2.5 text-[13px] font-bold text-sub">
+              이미 조각을 만든 학생 <span className="font-normal text-mute">{students.filter((s) => hadPiece.has(s.id)).length}명</span>
+            </p>
+            <ul>
+              {students.filter((s) => hadPiece.has(s.id)).map((s) => {
+                const tail = (
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <span className="whitespace-nowrap rounded-chip bg-ok-soft px-1.5 py-0.5 text-[12px] font-bold text-ok">조각 만듦</span>
+                    {withFile.some((x) => x.id === s.id) && (
+                      <button type="button" onClick={() => setViewing(s.id)} className="whitespace-nowrap text-[13px] font-bold text-key-strong">원본 ›</button>
+                    )}
+                  </span>
+                );
+                return (
+                  <li key={s.id} className="flex flex-col gap-1.5 border-t border-line py-3 md:flex-row md:items-center md:gap-3 md:px-3.5 md:py-2.5">
+                    <span className="flex min-w-0 items-center gap-2 md:w-[200px] md:shrink-0">
+                      <span title={s.studentNo} className="min-w-12 max-w-[96px] shrink-0 truncate whitespace-nowrap tabular-nums text-[13px] text-mute">{s.studentNo}</span>
+                      <span className="min-w-0 truncate text-[15px] font-medium">{s.name}</span>
+                      <span className="md:hidden">{tail}</span>
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-sub" title={pieces[s.id]}>{pieces[s.id] ?? ""}</span>
+                    <span className="hidden md:block">{tail}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </section>
       ) : (
       /* 학생 자료 (모두에게 하나 · 엑셀로: 학생마다 한 줄) */
