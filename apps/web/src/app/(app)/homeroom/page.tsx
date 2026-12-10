@@ -106,11 +106,11 @@ export default async function HomeroomHome() {
           <FileText size={17} /> 받은 초안 확인
         </ButtonLink>
         <Briefing line={brief.line} ai={aiEnabled()} names={Object.fromEntries(byName)} />
-        <div className="grid gap-4 md:grid-cols-[1fr_340px] md:gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_340px] md:gap-6">
           <Card title="학생 한눈에" action={<Link href="/homeroom/students" className="hidden text-[13px] text-sub hover:text-key-strong md:inline">{mine.length}명 전체 보기</Link>}>
             {mine.length === 0 ? <p className="py-6 text-center text-sm text-mute">아직 등록된 학생이 없어요</p> : <ClassGlance students={glance} scores={scoresEnabled()} />}
           </Card>
-          <div className="flex flex-col gap-4 md:gap-6">
+          <div className="flex min-w-0 flex-col gap-4 md:gap-6">
             <Card title="조각 모으기" action={<Link href="/homeroom/logs" className="text-[13px] text-sub hover:text-key-strong">조각 남기기 ›</Link>}>
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-3 rounded-inner bg-white px-3.5 py-3">
@@ -123,9 +123,10 @@ export default async function HomeroomHome() {
                 {mine.length > 0 && (
                   <div className="flex flex-col gap-1.5">
                     <span className="text-[12px] font-bold text-mute">조각이 적은 학생 — 누르면 그 학생에게 남겨요</span>
-                    <div className="flex flex-wrap gap-1.5">
+                    {/* N96 2075:44355: 모바일은 한 줄 · 옆으로 밀기 (칩을 꺾지 않음), PC는 줄바꿈 */}
+                    <div className="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
                       {fewest.map((s) => (
-                        <Link key={s.id} href={`/homeroom/logs?student=${s.id}`} className="flex items-center gap-1 rounded-chip border border-line bg-white px-2.5 py-1 text-[13px] font-medium hover:border-key hover:text-key-strong">
+                        <Link key={s.id} href={`/homeroom/logs?student=${s.id}`} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-chip border border-line bg-white px-2.5 py-1 text-[13px] font-medium hover:border-key hover:text-key-strong">
                           {s.name}<span className="text-[12px] text-mute">{pieceCount.get(s.id)}</span>
                         </Link>
                       ))}
