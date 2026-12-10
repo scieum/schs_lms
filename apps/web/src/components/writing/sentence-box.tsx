@@ -12,7 +12,9 @@ import { PieceChip } from "./piece-chip";
 
 const md = (d: string | null) => (d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : "지금");
 
-export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false, prev, onRestore, tools }: {
+export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false, prev, onRestore, tools, saveError }: {
+  /** 저절로 저장이 안 된 까닭 — 글은 이 기기에 남아 있다 */
+  saveError?: string;
   /** 조각별 쓰기: 글 칸 위 도구 줄 (다른 버전 · 성취수준 · 기재요령) */
   tools?: ReactNode;
   /** AI로 다시 쓰기 전 글 — 있으면 [이전 글로] */
@@ -90,7 +92,7 @@ export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, o
           {saving ? "저장 중…" : "저장"}
         </button>
       </span>
-      {err && <p role="alert" className="text-[12px] font-bold text-bad">{err}</p>}
+      {(err || saveError) && <p role="alert" className="text-[12px] font-bold text-bad break-keep">{err || saveError}{!err && " · 쓴 글은 이 기기에 남아 있어요"}</p>}
     </li>
   );
 }

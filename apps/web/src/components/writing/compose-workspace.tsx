@@ -8,7 +8,7 @@ import { appendBand, gateBand, type GateResult } from "@/lib/domain/length-gate"
 import { bandText, parseTol, tolKey, traceLine, type ReviseKind } from "@/lib/domain/memo-gate";
 import type { Importance, MergePiece } from "@/lib/domain/merge";
 import type { AiDraftResult } from "@/lib/domain/writing";
-import type { PieceSentence } from "@/lib/domain/piece-sentence";
+import { backupsToRestore, type PieceSentence } from "@/lib/domain/piece-sentence";
 import { PieceSentenceCard } from "./sentence-box";
 import { activityTag } from "@/lib/domain/activity-name";
 import type { AiFixResult, VariantMode, VariantsActionResult } from "@/lib/domain/variants";
@@ -325,13 +325,15 @@ export function ComposeWorkspace({
   // ---------- 조각마다 문장 → 합치기 (N91) ----------
   const [sents, setSents] = useState<Record<string, PieceSentence>>({});
   const [writingIds, setWritingIds] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    let alive = true;
-    adapter.sentences.list().then((l) => { if (alive) setSents(Object.fromEntries(l.map((x) => [x.pieceKey, x]))); }).catch(() => undefined);
-    return () => { alive = false; };
-    // 학생이 바뀌면 부모가 key 로 새로 그린다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // 이 기기에 남겨 둔 조각 글 · AI 다시 쓰기 전 글 (저장이 안 돼도 쓴 글을 잃지 않게)
+  const bk = `schs-psent:${adapter.gateScope}:${current}:`;
+  const lsAll = (kind: "d" | "p") => {
+    const out: Record<string, string> = {};
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(kind + bk)) out[k.slice(kind.length + bk.length)] = localStorage.getItem(k) ?? ""; } } catch { /* 없음 */ }
+    return out;
+  };
+  const lsSet = (kind: "d" | "p", key: string, v: string | null) => { try { if (v === null) localStorage.removeItem(kind + bk + key); else localStorage.setItem(kind + bk + key, v); } catch { /* 이번에만 */ } };
+  const [saveErrs, setSaveErrs] = useState<Record<string, string>>({});
   // 조각별 글 칸에서 고치는 중인 글 (저장 전) — N91d
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // 저장이 끝났을 때 그사이 더 쓴 글은 지우지 않는다 (저장한 글과 같을 때만 고치는 중 표시를 뗀다)
@@ -349,13 +351,15 @@ export function ComposeWorkspace({
     mark(key, false);
     if (!r.ok) { setError(r.error); return; }
     const before = sentOf(key).trim();
-    if (before && before !== r.sentence?.content.trim()) setPrevs((cur) => ({ ...cur, [key]: before }));
+    if (before && before !== r.sentence?.content.trim()) { setPrevs((cur) => ({ ...cur, [key]: before })); lsSet("p", key, before); }
     putSent(key, r.sentence);
     if (r.notice) setTrace(r.notice);
   };
   const saveSentence = async (key: string, content: string) => {
-    const r = await adapter.sentences.save(key, content).catch(() => ({ ok: false as const, error: "저장하지 못했어요" }));
-    if (!r.ok) return r.error;
+    const r = await adapter.sentences.save(key, content).catch(() => ({ ok: false as const, error: "저장하지 못했어요 · 인터넷 연결을 확인해 주세요" }));
+    if (!r.ok) { setSaveErrs((cur) => ({ ...cur, [key]: r.error })); return r.error; }
+    setSaveErrs((cur) => { if (!(key in cur)) return cur; const n = { ...cur }; delete n[key]; return n; });
+    try { if ((localStorage.getItem("d" + bk + key) ?? "").trim() === content.trim()) lsSet("d", key, null); } catch { /* 없음 */ }
     putSent(key, r.sentence, content);
     return null;
   };
@@ -363,6 +367,7 @@ export function ComposeWorkspace({
   const autoTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; v: string }>());
   const typeSentence = (key: string, v: string) => {
     setDrafts((cur) => ({ ...cur, [key]: v }));
+    lsSet("d", key, v);
     clearTimeout(autoTimers.current.get(key)?.timer);
     autoTimers.current.set(key, { v, timer: setTimeout(() => { autoTimers.current.delete(key); void saveSentence(key, v); }, 1200) });
   };
@@ -371,7 +376,27 @@ export function ComposeWorkspace({
   useEffect(() => { saveRef.current = adapter.sentences.save; });
   useEffect(() => {
     const pending = autoTimers.current;
-    return () => { for (const [key, x] of pending) { clearTimeout(x.timer); void saveRef.current(key, x.v).catch(() => undefined); } pending.clear(); };
+    return () => { for (const [key, x] of pending) { clearTimeout(x.timer); void saveRef.current(key, x.v).then((r) => { if (r.ok) lsSet("d", key, null); }).catch(() => undefined); } pending.clear(); };
+    // 이 학생 이 화면에서만 (bk 는 key 로 새로 그릴 때 바뀐다)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    adapter.sentences.list().catch(() => null).then((l) => {
+      if (!alive) return;
+      setPrevs(lsAll("p"));
+      // 서버 글을 못 읽었으면 되살리지 않는다 (다른 기기에서 고친 글을 덮지 않게) — 쓴 글은 이 기기에 그대로
+      if (!l) return;
+      setSents(Object.fromEntries(l.map((x) => [x.pieceKey, x])));
+      // 저장 못 한 글이 이 기기에 있으면 되살리고 다시 저장한다
+      const local = lsAll("d");
+      const back = backupsToRestore(local, Object.fromEntries(l.map((x) => [x.pieceKey, x.content])));
+      for (const k of Object.keys(local)) if (!(k in back)) lsSet("d", k, null);
+      for (const [k, v] of Object.entries(back)) typeSentence(k, v);
+    });
+    return () => { alive = false; };
+    // 학생이 바뀌면 부모가 key 로 새로 그린다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const sentOf = (key: string) => drafts[key] ?? sents[key]?.content ?? "";
   const noSentence = picked.filter((p) => !sentOf(p.id).trim());
@@ -610,7 +635,8 @@ export function ComposeWorkspace({
               count={`${measure(sentOf(focus.id).trim(), unit).toLocaleString()}${u}`}
               onChange={(v) => typeSentence(focus.id, v)}
               prev={prevs[focus.id]}
-              onRestore={() => { const b = prevs[focus.id]; setPrevs((cur) => { const n = { ...cur }; delete n[focus.id]; return n; }); if (b) typeSentence(focus.id, b); }}
+              onRestore={() => { const b = prevs[focus.id]; setPrevs((cur) => { const n = { ...cur }; delete n[focus.id]; return n; }); lsSet("p", focus.id, null); if (b) typeSentence(focus.id, b); }}
+              saveError={saveErrs[focus.id]}
               onWrite={() => void writeSentence(focus.id)}
               onSave={() => saveSentence(focus.id, sentOf(focus.id))}
               tools={
