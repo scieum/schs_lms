@@ -69,13 +69,17 @@ async function activityTarget(activityId: string, studentId: string) {
   return { v, a, r, student };
 }
 
-/** 학생 자료 한 조각(큰 PDF는 브라우저가 쪽을 나눠 여러 번) → 활동 요약 1~2문장. 파일은 저장하지 않는다 */
+/**
+ * 학생 자료 한 조각(큰 PDF는 브라우저가 쪽을 나눠 여러 번) → 기준별 분석 · 총평 · 잘한 점 · 보완할 점 (활동 설명이 평가 기준).
+ * "모두에게 하나"(mode=log)는 학생마다 같은 활동지라 누가기록 1~2문장. 파일은 저장하지 않는다
+ */
 export async function summarizeCommonFile(form: FormData): Promise<EvidenceResult> {
   const t = await activityTarget(String(form.get("activityId") ?? ""), String(form.get("studentId") ?? ""));
   if (!t) return { ok: false, error: NO };
   const file = await takeEvidenceFile(form);
   if (typeof file === "string") return { ok: false, error: file };
-  const r = await readEvidence(file, { mode: "log", kind: `${t.r.kind} · ${t.a.name}`, people: peopleAround(t.student, await repo.listStudents()) });
+  const mode = form.get("mode") === "log" ? "log" : "analysis";
+  const r = await readEvidence(file, { mode, kind: `${t.r.kind} · ${t.a.name}`, context: t.a.description || null, people: peopleAround(t.student, await repo.listStudents({ external: true })) });
   await repo.audit(t.v.accountId, "common.ai_file", `${t.r.ref.kind} ${t.student.pseudonymId}`);
   return r;
 }
@@ -107,12 +111,13 @@ export async function readCommonExcel(form: FormData): Promise<CommonExcelRead> 
 }
 
 /** 저장되는 조각 글 그대로 (중복 비교도 이것으로) */
-const pieceText = (name: string, text: string) => withActivity(name, text.replace(/\s+/g, " ")).slice(0, PIECE_MAX);
+// 분석 글의 줄바꿈(기준 · [잘한 점] · [보완할 점])은 살린다
+const pieceText = (name: string, text: string) => withActivity(name, text.replace(/[^\S\n]+/g, " ").replace(/ *\n[\n ]*/g, "\n").trim()).slice(0, PIECE_MAX);
 
 const SaveSchema = z.object({
   activityId: z.string().min(1),
   studentId: z.string().min(1),
-  text: z.string().max(4000),
+  text: z.string().max(8000),
   fileCount: z.number().int().min(0).max(50),
 });
 

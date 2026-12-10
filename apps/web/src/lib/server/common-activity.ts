@@ -26,7 +26,8 @@ export async function resolveScope(v: Viewer, scope: string): Promise<ResolvedSc
   if (v.kind !== "teacher") return null;
   const ref = parseScope(scope);
   if (!ref) return null;
-  const all = await repo.listStudents();
+  // 세특은 공동교육과정 다른 학교 학생도 (조각 모으기와 같은 명단)
+  const all = await repo.listStudents(ref.kind === "세특" ? { external: true } : undefined);
 
   if (ref.kind === "세특") {
     const [course, mine, rosters] = await Promise.all([repo.getCourse(ref.courseId), repo.listTeacherCourses(v.accountId), repo.getCourseRosters(v.accountId, ref.courseId)]);

@@ -161,7 +161,7 @@ export function CommonActivityView({ activity, students, made, label }: {
         texts.push(r.text);
       }
     }
-    const r = await saveCommonPiece({ activityId: activity.id, studentId, text: texts.join(" ").slice(0, 900), fileCount: files.length });
+    const r = await saveCommonPiece({ activityId: activity.id, studentId, text: texts.join("\n"), fileCount: files.length });
     return r.error ?? null;
   };
 
@@ -177,6 +177,7 @@ export function CommonActivityView({ activity, students, made, label }: {
       const fd = new FormData();
       fd.set("activityId", activity.id);
       fd.set("studentId", queue[0]);
+      fd.set("mode", "log");
       fd.set("file", part);
       let r = await summarizeCommonFile(fd);
       if (!r.ok) r = await summarizeCommonFile(fd);
@@ -447,7 +448,7 @@ export function CommonActivityView({ activity, students, made, label }: {
         ) : (
           <>
             <p className="text-[13px] font-medium text-sub">{toExcel ? "엑셀 글" : "자료"} {pendingFiles}개 → 조각 {pending.length}개</p>
-            <p className="truncate rounded-inner bg-bg px-3 py-2.5 text-[13px] text-sub">[{activity.name}] {(toExcel && pending[0] ? excel.texts.get(pending[0].id) : null) ?? (activity.description || "학생 자료로 한두 문장")} …</p>
+            <p className="truncate rounded-inner bg-bg px-3 py-2.5 text-[13px] text-sub">[{activity.name}] {(toExcel && pending[0] ? excel.texts.get(pending[0].id) : null) ?? (activity.description ? "기준별 분석 · 잘한 점 · 보완할 점" : "주제 · 개념 · 자료 활용 분석 · 잘한 점 · 보완할 점")} …</p>
             <Button type="button" disabled={!pending.length} onClick={run} className="h-11 w-full disabled:bg-key disabled:opacity-40">
               <Sparkles size={14} /> 조각 한꺼번에 만들기
             </Button>

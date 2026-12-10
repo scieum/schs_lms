@@ -35,7 +35,7 @@ export async function CommonActivityDetail({ id, want }: { id: string; want: "�
       <PageBody>
         <CommonActivityView
           activity={{ id: a.id, name: a.name, description: a.description }}
-          students={r.students.map((s) => ({ id: s.id, studentNo: s.studentNo, name: s.name }))}
+          students={r.students.map((s) => ({ id: s.id, studentNo: s.school ?? s.studentNo, name: s.name }))}
           made={pieces.map((p) => p.studentId)}
           label={aiEnabled() ? "AI" : "자동"}
         />

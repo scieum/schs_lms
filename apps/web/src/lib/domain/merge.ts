@@ -55,7 +55,8 @@ export type PieceKind = "memo" | "file" | "library";
 /** 조각 칸에서 남길 메모 범위: 메모는 #조각, 자료 요약은 #자료, 보관함은 #보관함 */
 export const pieceScopeOf = (scope: string, kind: PieceKind = "memo") => (kind === "file" ? fileScope(scope) : kind === "library" ? libraryScope(scope) : pieceScope(scope));
 export const PIECE_MIN = 2;
-export const PIECE_MAX = 1000;
+// 공통 활동 자료 분석(기준별 서술 · 총평 · 잘한 점 · 보완할 점)이 1,500자 안팎이라 넉넉히
+export const PIECE_MAX = 2000;
 
 /** 합치기·맞추기 목표: 최대에서 90%까지 (NEIS 칸을 거의 채우되 넘지 않게) */
 export const FIT_RATIO = 0.9;
