@@ -362,8 +362,8 @@ export function ComposeWorkspace({
     });
   };
   const sentBusy = writingIds.size > 0;
-  const [origOpen, setOrigOpen] = useState(false);
-  const [origCopied, setOrigCopied] = useState(false);
+  // 조각별 → 합치기 (N91c 2073:405 · 2073:417): 합치기 전엔 원래 쓴 글을 가리고 빈 자리만 — 원래 글은 저장된 버전으로 남는다
+  const veiled = mode === "join" && !!initial.trim() && text === initial;
 
   // ---------- 도구 줄 (근거 · 다른 버전 · 역량 보기 · 기재요령 · 보관함 · 성취수준 · 키워드 메뉴판) ----------
   const [competency, setCompetency] = useState(false);
@@ -494,19 +494,6 @@ export function ComposeWorkspace({
         <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{word}</h2>
         {modeToggle}
       </div>
-      {/* 조각별 → 합치기 (N91c 2073:405 · 2073:417): 원래 쓴 글은 섞지 않고 따로 — 저장된 버전으로 남아 있다 */}
-      {mode === "join" && initial.trim() && (
-        <div className="flex flex-col gap-1 rounded-inner border border-line bg-soft px-3.5 py-3">
-          <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 text-[13px] font-bold">원래 쓴 글 · 따로 보관돼요</span>
-            <span className="shrink-0 text-[12px] tabular-nums text-mute">{measure(initial.trim(), unit).toLocaleString()}{u}</span>
-            <button type="button" onClick={() => setOrigOpen(!origOpen)} className="shrink-0 whitespace-nowrap text-[12px] font-bold text-key-strong">{origOpen ? "접기" : "펼치기"}</button>
-            <button type="button" onClick={() => { void navigator.clipboard?.writeText(initial.trim()); setOrigCopied(true); }} className="shrink-0 whitespace-nowrap text-[12px] font-bold text-key-strong">{origCopied ? "복사함" : "복사"}</button>
-          </span>
-          <span className={cx("whitespace-pre-wrap text-[13px] text-sub break-keep", !origOpen && "line-clamp-2")}>{initial.trim()}</span>
-        </div>
-      )}
-      {mode === "join" && <p className="-mt-1.5 text-[12px] text-mute break-keep">조각 문장만으로 새 글을 만들어요 · 원래 글은 섞지 않아요</p>}
       {mode === "append" && (
         <div className="flex flex-col gap-1 rounded-inner border border-line bg-soft px-3.5 py-3">
           <span className="flex items-center gap-1.5">
@@ -536,10 +523,16 @@ export function ComposeWorkspace({
         </p>
       ))}
       {mode === "join" ? joinBtn : mainBtn}
+      {veiled && (
+        <div className="flex flex-col items-center gap-1 rounded-inner border border-dashed border-faint bg-bg px-4 py-7 text-center">
+          <span className="text-[14px] font-bold text-sub break-keep">조각 문장을 합치면 여기에 글이 들어가요</span>
+          <span className="text-[12px] text-mute break-keep">원래 쓴 글은 저장된 버전으로 남아요</span>
+        </div>
+      )}
       {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
       {trace && !busy && <p className="text-[12px] font-medium tabular-nums text-sub break-keep">{trace}</p>}
 
-      <form id={formId} ref={formRef} action={action} onSubmit={() => setSubmitted(text)} className={cx("flex flex-col gap-3.5 md:gap-4", mode === "append" && "hidden")}>
+      <form id={formId} ref={formRef} action={action} onSubmit={() => setSubmitted(text)} className={cx("flex flex-col gap-3.5 md:gap-4", (mode === "append" || veiled) && "hidden")}>
         {Object.entries(adapter.hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         {pv.inputs()}
         {/* 도구 줄 (N61, 예전 더보기를 글 칸 위로 꺼냄): 근거 N38 · 다른 버전 N34 · 기재요령 N43 — 역량은 N56 역량 확인 칸으로 나옴 · 보관함 · 성취수준 N35 · 행발 키워드 메뉴판 N35) */}
