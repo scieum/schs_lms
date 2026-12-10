@@ -113,7 +113,7 @@ export default async function HomeroomComposePage({ searchParams }: Props) {
             {...data.editor}
             aiOn={aiEnabled()}
             openCheck={q.check === "1" && q.student === sel.id}
-            startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : "join"}
+            startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : q.mode === "join" ? "join" : "write"}
             today={seoulNow().date}
             // 공통 활동 · 차시별 활동은 조각 모으기(누가기록)에 — 행발은 누가기록 영역이 없어 여기 공통 활동만 (N62)
             after={area === "행발" ? <ClassMaterials common={{ scope: commonKey, rows: commonRows, detailBase: "/teacher/write/activity", today: seoulNow().date }} /> : undefined}

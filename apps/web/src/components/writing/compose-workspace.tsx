@@ -10,6 +10,7 @@ import type { Importance, MergePiece } from "@/lib/domain/merge";
 import type { AiDraftResult } from "@/lib/domain/writing";
 import type { PieceSentence } from "@/lib/domain/piece-sentence";
 import { PieceSentenceCard } from "./sentence-box";
+import { activityTag } from "@/lib/domain/activity-name";
 import type { AiFixResult, VariantMode, VariantsActionResult } from "@/lib/domain/variants";
 import type { GuideArea } from "@/lib/domain/guide-bank";
 import type { LibraryArea } from "@/lib/domain/library";
@@ -104,7 +105,7 @@ const joinLight = (v: string) => v.replace(/[ \t]*\n+[ \t]*/g, " ");
 
 export function ComposeWorkspace({
   adapter, word, students, current, hrefBase, classes, classLabel, tabs, collectHref, collectLabel = "조각 모으기",
-  initial, unit: initialUnit, max: initialMax, confirmed, who, prov, aiOn, openCheck = false, startMode = "join", today,
+  initial, unit: initialUnit, max: initialMax, confirmed, who, prov, aiOn, openCheck = false, startMode = "write", today,
   similar, shared, keywordBoard, after,
 }: {
   adapter: ComposeAdapter;
@@ -130,7 +131,7 @@ export function ComposeWorkspace({
   prov?: ProvInit;
   aiOn: boolean;
   openCheck?: boolean;
-  startMode?: "join" | "new" | "append";
+  startMode?: "write" | "join" | "new" | "append";
   /** 오늘 (YYYY-MM-DD, 서버 기준 서울) */
   today: string;
   /** 세특 비슷한 문장 (N34 ④) */
@@ -269,8 +270,8 @@ export function ComposeWorkspace({
 
   // ---------- 새로 쓰기 | 지금 글에 더하기 (N49b) ----------
   // N91: 조각마다 → 합치기(기본) | 한 번에 쓰기 | 지금 글에 더하기
-  const [modePick, setMode] = useState<"join" | "new" | "append">(startMode);
-  const mode = modePick === "append" && !hasBody ? "join" : modePick;
+  const [modePick, setMode] = useState<"write" | "join" | "new" | "append">(startMode);
+  const mode = modePick === "append" && !hasBody ? "write" : modePick;
   const kept = hasBody ? measure(text.trim(), unit) : 0;
   const room = mode === "append" ? appendBand(band, kept) : null;
   const [busy, setBusy] = useState(false);
@@ -343,11 +344,11 @@ export function ComposeWorkspace({
   const sentOf = (key: string) => drafts[key] ?? sents[key]?.content ?? "";
   const noSentence = picked.filter((p) => !sentOf(p.id).trim());
   const joinable = picked.filter((p) => sentOf(p.id).trim());
-  const writeMissing = async () => {
-    setError("");
-    const todo = noSentence.map((p) => p.id);
-    for (let i = 0; i < todo.length; i += 2) await Promise.all(todo.slice(i, i + 2).map(writeSentence));
-  };
+  // 조각별 쓰기 (N91e): 한 번에 조각 하나만 크게
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const focusAt = Math.max(0, picked.findIndex((p) => p.id === focusId));
+  const focus = picked[focusAt];
+  const writeOne = (id: string) => { setFocusId(id); setMode("write"); };
   const joinRun = () => {
     if (!joinable.length || busy) return;
     const id = ++req.current;
@@ -445,11 +446,11 @@ export function ComposeWorkspace({
   );
 
   const modeToggle = (
-    <div role="radiogroup" aria-label="쓰는 방법" className="grid w-full grid-cols-3 rounded-control border border-line bg-[#fff] p-[3px] md:w-[400px]">
-      {(["join", "new", "append"] as const).map((m) => (
+    <div role="radiogroup" aria-label="쓰는 방법" className="flex w-full overflow-x-auto rounded-control border border-line bg-[#fff] p-[3px] [scrollbar-width:none] md:w-auto">
+      {(["write", "join", "new", "append"] as const).map((m) => (
         <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={m === "append" && !hasBody} onClick={() => setMode(m)}
-          className={cx("h-8 whitespace-nowrap rounded-[6px] text-[13px] disabled:opacity-40", mode === m ? "bg-key-soft font-bold text-key-strong" : "font-medium text-sub")}>
-          {m === "join" ? "조각별 → 합치기" : m === "new" ? "한 번에 쓰기" : "지금 글에 더하기"}
+          className={cx("h-8 flex-[1_0_auto] whitespace-nowrap rounded-[6px] px-2.5 text-[13px] disabled:opacity-40 md:px-4", mode === m ? "bg-key-soft font-bold text-key-strong" : "font-medium text-sub")}>
+          {m === "write" ? "조각별 쓰기" : m === "join" ? "합치기" : m === "new" ? "한 번에 쓰기" : "지금 글에 더하기"}
         </button>
       ))}
     </div>
@@ -463,22 +464,14 @@ export function ComposeWorkspace({
       ]} />
   ) : (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-2 md:flex-row md:items-center">
-        {aiOn && noSentence.length > 0 && (
-          <button type="button" onClick={writeMissing} disabled={sentBusy}
-            className="inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-key bg-[#fff] px-4 text-[15px] font-bold text-key-strong hover:bg-key-soft disabled:opacity-50 md:h-10 md:text-[14px]">
-            <Sparkles size={15} aria-hidden /> {sentBusy ? `문장 쓰는 중 (${writingIds.size})` : `① 문장 없는 조각 ${noSentence.length}개 쓰기`}
-          </button>
-        )}
-        <button type="button" onClick={joinRun} disabled={!joinable.length || sentBusy}
-          className={cx("inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-4 text-[15px] font-bold md:h-10 md:text-[14px]",
-            !joinable.length || sentBusy ? "bg-line text-mute" : "bg-key text-white hover:bg-key-strong")}>
-          <Layers size={15} aria-hidden /> ② 문장 {joinable.length}개 합치기
-        </button>
-      </div>
+      <button type="button" onClick={joinRun} disabled={!joinable.length || sentBusy}
+        className={cx("inline-flex h-12 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-4 text-[15px] font-bold md:h-10 md:text-[14px]",
+          !joinable.length || sentBusy ? "bg-line text-mute" : "bg-key text-white hover:bg-key-strong")}>
+        <Layers size={15} aria-hidden /> 문장 {joinable.length}개 합치기
+      </button>
       <p className="text-[12px] text-sub break-keep">
-        조각마다 쓴 문장만 거의 그대로 잇고 겹친 말만 정리해요 · 결과는 아래 본문에 들어가요
-        {noSentence.length > 0 && <span className="text-[#9A6400]"> · 문장 없는 조각 {noSentence.length}개는 빠져요</span>}
+        쓴 문장만 거의 그대로 잇고 겹친 말만 정리해요
+        {noSentence.length > 0 && <span className="text-[#9A6400]"> · 안 쓴 조각 {noSentence.length}개는 빠져요</span>}
       </p>
     </div>
   );
@@ -514,14 +507,14 @@ export function ComposeWorkspace({
           <span className="line-clamp-2 text-[13px] text-sub break-keep">{text.trim()}</span>
         </div>
       )}
-      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+      <div className={cx("flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center", mode === "write" && "hidden")}>
         <div className="grid grid-cols-2 gap-2 md:flex [&>div>button]:w-full [&>div>button]:justify-between max-md:[&>div>button]:h-10">
           <TargetPicker unit={unit} target={max} limit={limit} onChange={setTarget} />
           <TolPicker unit={unit} target={max} tol={tol} limit={limit} onChange={pickTol} />
         </div>
         {mode !== "append" && <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{bandLabel} 안에 맞춰요</span>}
       </div>
-      {aiOn && <StyleLine area={styleArea} s={my} />}
+      {aiOn && mode !== "write" && <StyleLine area={styleArea} s={my} />}
       {mode === "append" && (room ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium text-sub break-keep">
           <span>지금 글 <b className="tabular-nums text-ink">{kept.toLocaleString()}{u}</b> 그대로 + 고른 조각으로 약 <b className="tabular-nums text-ink">{room.target.toLocaleString()}{u}</b> 더 써요</span>
@@ -532,28 +525,73 @@ export function ComposeWorkspace({
           지금 글이 이미 {kept.toLocaleString()}{u}예요 · 더할 자리가 없어요
         </p>
       ))}
+      {/* 조각별 쓰기 (N91e 2078:2226 · 모바일 2078:2300): 조각 하나만 크게 · ‹ › · 조각 칩 */}
+      {mode === "write" && (picked.length === 0 || !focus ? (
+        <p className="rounded-inner bg-bg px-4 py-6 text-center text-[13px] text-mute">왼쪽에서 조각을 고르면 여기서 하나씩 써요</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 text-[15px] font-bold tabular-nums">조각 {focusAt + 1} / {picked.length}</span>
+            <button type="button" aria-label="이전 조각" disabled={focusAt === 0} onClick={() => setFocusId(picked[focusAt - 1].id)}
+              className="flex size-9 shrink-0 items-center justify-center rounded-control border border-hair bg-[#fff] hover:bg-soft disabled:opacity-40"><ChevronLeft size={16} /></button>
+            <button type="button" aria-label="다음 조각" disabled={focusAt >= picked.length - 1} onClick={() => setFocusId(picked[focusAt + 1].id)}
+              className="flex size-9 shrink-0 items-center justify-center rounded-control border border-hair bg-[#fff] hover:bg-soft disabled:opacity-40"><ChevronRight size={16} /></button>
+          </div>
+          {picked.length > 1 && (
+            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+              {picked.map((p, i) => (
+                <button key={p.id} type="button" onClick={() => setFocusId(p.id)} aria-current={i === focusAt}
+                  className={cx("inline-flex h-8 max-w-[180px] shrink-0 items-center gap-1 rounded-chip border px-3 text-[13px]",
+                    i === focusAt ? "border-key bg-key-soft font-bold text-key-strong" : "border-line bg-[#fff] text-sub hover:bg-soft")}>
+                  {sentOf(p.id).trim() && <Check size={12} className="shrink-0 text-ok" aria-label="씀" />}
+                  <span className="truncate">{activityTag(p.text) || `조각 ${i + 1}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <ul>
+            <PieceSentenceCard key={focus.id} big piece={focus} value={sentOf(focus.id)} saved={sents[focus.id]?.content ?? ""} writing={writingIds.has(focus.id)} aiOn={aiOn}
+              count={`${measure(sentOf(focus.id).trim(), unit).toLocaleString()}${u}`}
+              onChange={(v) => setDrafts((cur) => ({ ...cur, [focus.id]: v }))}
+              onWrite={() => void writeSentence(focus.id)}
+              onSave={() => saveSentence(focus.id, sentOf(focus.id))} />
+          </ul>
+          <div className="flex items-center gap-2 rounded-inner bg-bg px-3 py-2.5">
+            <span className="min-w-0 flex-1 text-[13px] text-sub break-keep">쓴 조각 {joinable.length} / {picked.length} · 다 쓰면 [합치기]에서 합쳐요</span>
+            <button type="button" onClick={() => setMode("join")}
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-control border border-key bg-[#fff] px-3 text-[13px] font-bold text-key-strong hover:bg-key-soft md:h-8">합치기로 ›</button>
+          </div>
+        </div>
+      ))}
+      {/* 합치기 (N91e 2078:2270 · 모바일 2078:2343): 쓴 문장 보기 → 합쳐서 본문에 */}
       {mode === "join" && (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           <p className="flex items-baseline gap-1.5">
-            <span className="text-[15px] font-bold">조각별 글</span>
-            <span className="text-[12px] text-mute">고른 조각 {picked.length}개 · 쓴 문장 {joinable.length}개</span>
+            <span className="text-[15px] font-bold">합칠 문장</span>
+            <span className="text-[12px] tabular-nums text-mute">쓴 조각 {joinable.length} / {picked.length}</span>
           </p>
           {picked.length === 0 ? (
-            <p className="rounded-inner bg-bg px-4 py-5 text-center text-[13px] text-mute">왼쪽에서 조각을 고르면 조각마다 글 칸이 생겨요</p>
+            <p className="rounded-inner bg-bg px-4 py-5 text-center text-[13px] text-mute">왼쪽에서 합칠 조각을 골라 주세요</p>
           ) : (
-            <ul className="flex flex-col gap-2.5">
-              {picked.map((p) => (
-                <PieceSentenceCard key={p.id} piece={p} value={sentOf(p.id)} saved={sents[p.id]?.content ?? ""} writing={writingIds.has(p.id)} aiOn={aiOn}
-                  count={`${measure(sentOf(p.id).trim(), unit).toLocaleString()}${u}`}
-                  onChange={(v) => setDrafts((cur) => ({ ...cur, [p.id]: v }))}
-                  onWrite={() => void writeSentence(p.id)}
-                  onSave={() => saveSentence(p.id, sentOf(p.id))} />
-              ))}
+            <ul className="flex flex-col gap-2">
+              {picked.map((p, i) => {
+                const t = sentOf(p.id).trim();
+                return (
+                  <li key={p.id} className={cx("flex flex-col gap-1 rounded-inner px-3 py-2.5", t ? "bg-key-soft/50" : "bg-bg")}>
+                    <span className="flex items-center gap-1.5">
+                      {t && <Check size={13} className="shrink-0 text-ok" aria-hidden />}
+                      <span className={cx("min-w-0 flex-1 truncate text-[13px] font-bold", !t && "text-mute")}>{activityTag(p.text) || `조각 ${i + 1}`}</span>
+                      <button type="button" onClick={() => writeOne(p.id)} className="shrink-0 whitespace-nowrap text-[12px] font-bold text-key-strong">{t ? "고치기 ›" : "아직 안 씀 · 쓰러 가기 ›"}</button>
+                    </span>
+                    {t && <span className="line-clamp-2 text-[13px] leading-5 text-sub break-keep">{t}</span>}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
       )}
-      {mode === "join" ? joinBtn : mainBtn}
+      {mode === "join" ? joinBtn : mode === "write" ? null : mainBtn}
       {veiled && (
         <div className="flex flex-col items-center gap-1 rounded-inner border border-dashed border-faint bg-bg px-4 py-7 text-center">
           <span className="text-[14px] font-bold text-sub break-keep">합치면 여기에 글이 들어가요</span>
@@ -563,7 +601,7 @@ export function ComposeWorkspace({
       {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
       {trace && !busy && <p className="text-[12px] font-medium tabular-nums text-sub break-keep">{trace}</p>}
 
-      <form id={formId} ref={formRef} action={action} onSubmit={() => setSubmitted(text)} className={cx("flex flex-col gap-3.5 md:gap-4", (mode === "append" || veiled) && "hidden")}>
+      <form id={formId} ref={formRef} action={action} onSubmit={() => setSubmitted(text)} className={cx("flex flex-col gap-3.5 md:gap-4", (mode === "append" || mode === "write" || veiled) && "hidden")}>
         {Object.entries(adapter.hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         {pv.inputs()}
         {/* 도구 줄 (N61, 예전 더보기를 글 칸 위로 꺼냄): 근거 N38 · 다른 버전 N34 · 기재요령 N43 — 역량은 N56 역량 확인 칸으로 나옴 · 보관함 · 성취수준 N35 · 행발 키워드 메뉴판 N35) */}

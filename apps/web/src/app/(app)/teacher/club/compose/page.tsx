@@ -89,7 +89,7 @@ export default async function ClubComposePage({ searchParams }: Props) {
             {...data.editor}
             aiOn={aiEnabled()}
             openCheck={q.check === "1" && q.student === sel.id}
-            startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : "join"}
+            startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : q.mode === "join" ? "join" : "write"}
             today={seoulNow().date}
           />
         </LibrarySaveProvider>

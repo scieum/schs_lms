@@ -153,7 +153,7 @@ export default async function SetukComposePage({ searchParams }: Props) {
               prov={{ original: pv.original, pins: pv.pins, pool, editRatioMin: provSettings.editRatioMin, who: selected.name }}
               aiOn={aiEnabled()}
               openCheck={q.check === "1" && q.student === selected.id}
-              startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : "join"}
+              startMode={q.mode === "append" ? "append" : q.mode === "new" ? "new" : q.mode === "join" ? "join" : "write"}
               today={seoulNow().date}
               similar={{
                 self: { id: selected.id, name: selected.name, no: selected.studentNo, href: hrefOf(selected.id) },

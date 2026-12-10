@@ -12,8 +12,10 @@ import { PieceChip } from "./piece-chip";
 
 const md = (d: string | null) => (d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : "지금");
 
-export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave }: {
+export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave, big = false }: {
   piece: MergePiece;
+  /** 조각별 쓰기(N91e): 조각 하나만 크게 — 조각 글을 다 보이고 글 칸을 키운다 */
+  big?: boolean;
   /** 글 칸에 보이는 글 (고치는 중이면 저장 전 글) */
   value: string;
   /** 저장된 문장 */
@@ -49,13 +51,17 @@ export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, o
         {has && !dirty && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-chip bg-ok-soft px-1.5 text-[11px] font-bold text-ok"><Check size={11} aria-hidden /> 씀</span>}
         {dirty && <span className="shrink-0 whitespace-nowrap rounded-chip bg-wait-soft px-1.5 text-[11px] font-bold text-[#9A6400]">저장 안 함</span>}
       </span>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-        className={cx("text-left text-[12px] leading-5 text-mute break-keep", !open && "line-clamp-1")}>
-        조각 · {body} <b className="font-bold text-sub">{open ? "접기" : "펼치기"}</b>
-      </button>
+      {big ? (
+        <p className="rounded-control bg-bg px-3 py-2.5 text-[13px] leading-[21px] text-sub break-keep">{body}</p>
+      ) : (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+          className={cx("text-left text-[12px] leading-5 text-mute break-keep", !open && "line-clamp-1")}>
+          조각 · {body} <b className="font-bold text-sub">{open ? "접기" : "펼치기"}</b>
+        </button>
+      )}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={SENTENCE_MAX} disabled={writing || saving}
         aria-label={`${act || "조각"} 생기부 문장`} placeholder="이 조각으로 쓸 생기부 문장을 여기에 써요"
-        className="min-h-[120px] w-full resize-y rounded-control border border-hair bg-bg px-3.5 py-3 text-[15px] leading-[26px] [field-sizing:content] focus:border-key focus:outline-none disabled:opacity-60 md:min-h-[140px] md:text-[14px] md:leading-6" />
+        className={cx("w-full resize-y rounded-control border border-hair bg-bg px-3.5 py-3 text-[15px] leading-[26px] [field-sizing:content] focus:border-key focus:outline-none disabled:opacity-60 md:text-[14px] md:leading-6", big ? "min-h-[220px] md:min-h-[280px] md:text-[15px] md:leading-[26px]" : "min-h-[120px] md:min-h-[140px]")} />
       <span className="flex items-center gap-1.5">
         <span className="min-w-0 flex-1 text-[12px] tabular-nums text-mute">{count}</span>
         {aiOn && (
