@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classScope, clubScope, commonScope, fileTokens, isCommonScope, matchFile, matchFiles, matchSummary, parseScope, progressChip, setukScope } from "./common-activity";
+import { classScope, clubScope, commonScope, fileTokens, isCommonScope, matchFile, matchFileWhy, matchFiles, matchSummary, parseScope, progressChip, setukScope } from "./common-activity";
 
 const S = [
   { id: "a", studentNo: "20111", name: "한지민" },
@@ -38,6 +38,14 @@ describe("파일 이름으로 학생 맞추기", () => {
     expect(matchFile("최지우 빗면실험.hwpx", S)).toBe("b");
     expect(matchFile("강예린_보고서.pdf", S)).toBeNull();
     expect(matchFile("20302_강예린.pdf", S)).toBe("d");
+  });
+  it("이름이 다른 글자에 붙어 있어도 (동명이인 없을 때)", () => {
+    expect(matchFileWhy("한지민보고서.pdf", S)).toEqual({ studentId: "a", how: "이름" });
+    expect(matchFileWhy("빗면실험최지우.hwpx", S)).toEqual({ studentId: "b", how: "이름" });
+    expect(matchFileWhy("20111한지민.pdf", S)).toEqual({ studentId: "a", how: "학번 · 이름" });
+    expect(matchFileWhy("20203.pdf", S)).toEqual({ studentId: "b", how: "학번" });
+    expect(matchFileWhy("강예린보고서.pdf", S)).toEqual({ studentId: null, how: "동명이인" });
+    expect(matchFile("김민준_보고서.pdf", [{ id: "x", studentNo: "20101", name: "김민" }, { id: "y", studentNo: "20102", name: "김민준" }])).toBe("y");
   });
   it("학번과 이름이 다른 학생이면 모름", () => {
     expect(matchFile("20111_최지우.txt", S)).toBeNull();

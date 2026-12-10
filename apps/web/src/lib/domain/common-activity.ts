@@ -76,27 +76,41 @@ export function fileTokens(fileName: string): string[] {
     .filter(Boolean);
 }
 
+/** 맞춘 근거: 학번 · 이름 둘 다 | 학번만 | 이름만 · 못 맞춘 까닭: 동명이인 | 모름 */
+export type MatchHow = "학번 · 이름" | "학번" | "이름" | "동명이인" | "모름";
+
+const plainName = (s: string) => s.normalize("NFC").replace(/\s+/g, "");
+
+/** 낱말 하나에 이름이 들어 있나: 똑같거나, 앞·뒤에 붙고 남은 글자가 두 자 이상 ("한지민보고서" ○, "한지민민" ×) */
+function hasName(token: string, name: string): boolean {
+  if (token === name) return true;
+  if (token.length - name.length < 2) return false;
+  return token.startsWith(name) || token.endsWith(name);
+}
+
 /**
- * 파일 하나가 누구 것인지: 5자리 학번이 정확히 하나 맞으면 그 학생, 아니면 이름이 정확히 같은 학생이 한 명일 때.
- * 학번과 이름이 서로 다른 학생을 가리키거나, 같은 이름이 둘이면 모름(null).
+ * 파일 하나가 누구 것인지: 5자리 학번이 정확히 하나 맞으면 그 학생, 아니면 이름이 같은 학생이 한 명일 때(동명이인이 없을 때).
+ * 학번과 이름이 서로 다른 학생을 가리키거나, 같은 이름이 둘이면 모름.
  */
-export function matchFile(fileName: string, students: Matchable[]): string | null {
+export function matchFileWhy(fileName: string, students: Matchable[]): { studentId: string | null; how: MatchHow } {
   const tokens = fileTokens(fileName);
   const nos = new Set(tokens.filter((t) => /^\d{5}$/.test(t)));
-  const byNo = students.filter((s) => nos.has(s.studentNo));
-  const names = new Set(tokens);
-  const byName = students.filter((s) => s.name && names.has(s.name));
-  const noIds = new Set(byNo.map((s) => s.id));
+  const noIds = new Set(students.filter((s) => nos.has(s.studentNo)).map((s) => s.id));
+  let byName = students.filter((s) => { const n = plainName(s.name ?? ""); return !!n && tokens.some((t) => hasName(t, n)); });
+  // "김민" · "김민준"이 둘 다 걸리면 긴 이름만
+  byName = byName.filter((s) => !byName.some((o) => o.name !== s.name && plainName(o.name).includes(plainName(s.name))));
   const nameIds = new Set(byName.map((s) => s.id));
   if (noIds.size === 1) {
     const [id] = noIds;
+    if (!nameIds.size) return { studentId: id, how: "학번" };
     // 이름도 적혀 있는데 다른 학생이면 믿지 않는다
-    if (nameIds.size && !nameIds.has(id)) return null;
-    return id;
+    return nameIds.has(id) ? { studentId: id, how: "학번 · 이름" } : { studentId: null, how: "모름" };
   }
-  if (noIds.size > 1) return null;
-  return nameIds.size === 1 ? [...nameIds][0] : null;
+  if (noIds.size > 1 || !nameIds.size) return { studentId: null, how: "모름" };
+  return nameIds.size === 1 ? { studentId: [...nameIds][0], how: "이름" } : { studentId: null, how: "동명이인" };
 }
+
+export const matchFile = (fileName: string, students: Matchable[]): string | null => matchFileWhy(fileName, students).studentId;
 
 export function matchFiles(fileNames: string[], students: Matchable[]): FileMatch[] {
   return fileNames.map((file) => ({ file, studentId: matchFile(file, students) }));

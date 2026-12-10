@@ -2,10 +2,10 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, FileUp, Paperclip, Sparkles, X } from "lucide-react";
+import { ChevronDown, FileSpreadsheet, FileUp, Files, Paperclip, Scissors, Sparkles, Users, X } from "lucide-react";
 import { Button, Tag, cx } from "@/components/ui";
 import { prepareUpload } from "@/lib/client/shrink-upload";
-import { matchFile, type Matchable } from "@/lib/domain/common-activity";
+import { matchFileWhy, type Matchable, type MatchHow } from "@/lib/domain/common-activity";
 import { readCommonExcel, saveCommonPiece, summarizeCommonFile } from "@/app/(app)/teacher/common-actions";
 import { ACCEPT } from "./evidence-files";
 import { PdfSplitDialog } from "./pdf-split-dialog";
@@ -14,10 +14,20 @@ import { PdfSplitDialog } from "./pdf-split-dialog";
 // 학생마다 브라우저가 파일을 나눠(prepareUpload) 보내 요약 → "[활동명] …" 조각으로 남긴다. 파일은 저장하지 않는다.
 // 올리는 방식 (N64): 각각 따로(파일 이름으로 맞춤) | 합본 나누기(PDF 하나 → 번호순 · 페이지 지정 → 학생 칸에 붙음) | 모두에게 하나(한 번 읽고 같은 조각을 모든 학생에게).
 
-type Up = { key: string; file: File; studentId: string | null };
+type Up = { key: string; file: File; studentId: string | null; how: MatchHow | "직접" };
 // 엑셀로 (N87): 누가기록_양식.xlsx(학번 · 이름 · 누가기록) → 학생 칸에 "엑셀 글" → AI 없이 그 글이 그대로 "[활동명] …" 조각.
 type Mode = "each" | "split" | "all" | "excel";
-const MODES: [Mode, string][] = [["each", "각각 따로"], ["split", "합본 나누기"], ["all", "모두에게 하나"], ["excel", "엑셀로"]];
+// 올리는 방식 카드 (N89c): 아이콘 + 이름 + 한 줄
+const MODES: { k: Mode; label: string; sub: string; Icon: typeof Files }[] = [
+  { k: "each", label: "각각 따로", sub: "학생마다 나뉜 파일 · 이름으로 자동 맞춤", Icon: Files },
+  { k: "split", label: "합본 나누기", sub: "반 전체를 스캔한 PDF 하나를 학생별로 나누기", Icon: Scissors },
+  { k: "all", label: "모두에게 하나", sub: "활동지 · 단체 결과물 하나를 모든 학생에게", Icon: Users },
+  { k: "excel", label: "엑셀로", sub: "누가기록 양식에 글을 채워 올리기 · AI 없이", Icon: FileSpreadsheet },
+];
+const HOW_CHIP: Record<MatchHow | "직접", string> = {
+  "학번 · 이름": "bg-ok-soft text-ok", 학번: "bg-ok-soft text-ok", 이름: "bg-ok-soft text-ok", 직접: "bg-key-soft text-key-strong",
+  동명이인: "bg-wait-soft text-[#9A6400]", 모름: "bg-wait-soft text-[#9A6400]",
+};
 type Excel = { name: string; texts: Map<string, string>; problems: { line: number; studentNo: string; name: string; problem: string }[] };
 type Status = "대기" | "만드는 중" | "조각 만듦" | "실패";
 const SHOWN = 8;
@@ -123,10 +133,16 @@ export function CommonActivityView({ activity, students, made, label }: {
 
   const add = (files: FileList | null) => {
     if (!files?.length) return;
-    const next = [...files].map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, studentId: matchFile(file.name, students) }));
+    const next = [...files].map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, ...matchFileWhy(file.name, students) }));
     setUps((cur) => [...cur, ...next]);
   };
-  const assign = (key: string, studentId: string) => setUps((cur) => cur.map((u) => (u.key === key ? { ...u, studentId: studentId || null } : u)));
+  const assign = (key: string, studentId: string) => setUps((cur) => cur.map((u) => (u.key === key ? { ...u, studentId: studentId || null, how: studentId ? "직접" : "모름" } : u)));
+  const pick = (k: Mode) => {
+    setMode(k);
+    if (k === "each") input.current?.click();
+    else if (k === "split") setSplitOpen(true);
+    else if (k === "all" && !shared) sharedInput.current?.click();
+  };
   const remove = (key: string) => setUps((cur) => cur.filter((u) => u.key !== key));
 
   /** 한 학생: 파일마다 나눠 보내 요약 → 이어 붙여 조각으로 */
@@ -209,10 +225,86 @@ export function CommonActivityView({ activity, students, made, label }: {
 
   const firstError = [...failed.values()][0];
   const visible = all ? students : students.slice(0, SHOWN);
+  const fileMode = mode === "each" || mode === "split";
+  // 못 맞춘 파일을 위로
+  const shownUps = [...unknown, ...ups.filter((u) => u.studentId)];
+  const noFile = students.filter((s) => !byStudent.has(s.id) && !done.has(s.id));
+  const [over, setOver] = useState(false);
 
   return (
     <div className="flex flex-col gap-4 md:grid md:grid-cols-[minmax(0,1fr)_320px] md:items-start md:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      {/* 학생 자료 (PC 왼쪽 · 모바일 셋째) */}
+      {fileMode ? (
+      /* 올린 파일 (N89a · b): 파일마다 한 줄 → 자동으로 맞춘 학생 · 근거, 못 맞춘 파일은 위에서 학생 고르기 */
+      <section className="surface order-3 flex flex-col gap-3.5 rounded-card p-4 md:order-none md:p-6" aria-label="올린 파일">
+        <div className="flex items-center gap-2">
+          <h2 className="min-w-0 flex-1 text-[15px] font-bold md:text-[17px]">올린 파일 <span className="font-normal text-mute">{ups.length}개</span></h2>
+          {ups.length > 0 && (
+            <span className="flex shrink-0 gap-1.5">
+              <span className="rounded-chip bg-ok-soft px-1.5 py-0.5 text-[12px] font-bold text-ok">맞춤 {ups.length - unknown.length}</span>
+              {unknown.length > 0 && <span className="rounded-chip bg-wait-soft px-1.5 py-0.5 text-[12px] font-bold text-[#9A6400]">학생 고르기 {unknown.length}</span>}
+            </span>
+          )}
+        </div>
+        <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files); }}
+          className={cx("flex items-center gap-2.5 rounded-inner border-2 border-dashed px-4", ups.length ? "py-3" : "flex-col py-10 text-center", over ? "border-key bg-key-soft" : "border-[#C2CAFF] bg-bg")}>
+          {!ups.length && <span className="flex size-10 items-center justify-center rounded-control bg-key-soft text-key"><FileUp size={20} /></span>}
+          <span className="text-[13px] text-sub">파일을 여기로 끌어 놓거나</span>
+          <button type="button" disabled={busy} onClick={() => input.current?.click()}
+            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-control border border-line bg-[#fff] px-2.5 text-[13px] font-bold text-key-strong disabled:opacity-60">파일 더하기</button>
+          <span className={cx("text-[12px] text-mute", ups.length ? "ml-auto hidden lg:inline" : "")}>파일 이름: 학번+이름 · 동명이인 없으면 이름만도 돼요</span>
+        </div>
+        {ups.length > 0 && (
+          <div>
+            <div className="hidden rounded-control bg-bg px-4 py-2.5 text-[13px] text-mute md:grid md:grid-cols-[minmax(0,1fr)_200px_88px_16px] md:gap-3">
+              <span>파일</span><span>학생</span><span>맞춘 근거</span><span />
+            </div>
+            <ul>
+              {shownUps.map((u) => {
+                const st = u.studentId ? status(u.studentId) : null;
+                const chip = st && st !== "대기"
+                  ? <span className={cx("whitespace-nowrap rounded-chip px-1.5 py-0.5 text-[12px] font-bold", STATUS_CHIP[st])} title={failed.get(u.studentId!)}>{st}</span>
+                  : <span className={cx("whitespace-nowrap rounded-chip px-1.5 py-0.5 text-[12px] font-bold", HOW_CHIP[u.how])}>{u.how}</span>;
+                const x = busy ? <span className="w-4" /> : <button type="button" aria-label={`${u.file.name} 빼기`} onClick={() => remove(u.key)} className="shrink-0 text-mute"><X size={16} /></button>;
+                return (
+                  <li key={u.key} className="flex flex-col gap-2 border-t border-line py-3 first:border-0 md:grid md:grid-cols-[minmax(0,1fr)_200px_88px_16px] md:items-center md:gap-3 md:px-4 md:py-2.5">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Paperclip size={14} className={cx("shrink-0", u.studentId ? "text-faint" : "text-wait")} />
+                      <span className="min-w-0 flex-1 truncate text-[14px] font-medium" title={u.file.name}>{u.file.name}</span>
+                      <span className="md:hidden">{x}</span>
+                    </span>
+                    <span className="flex items-center gap-2 md:contents">
+                      <label className="relative min-w-0 flex-1">
+                        <select value={u.studentId ?? ""} disabled={busy} onChange={(e) => assign(u.key, e.target.value)} aria-label={`${u.file.name} 학생`}
+                          className={cx("h-9 w-full appearance-none truncate rounded-control px-3 pr-8 text-[14px] outline-none focus:ring-2 focus:ring-key",
+                            u.studentId ? "bg-soft" : "bg-wait-soft font-medium text-[#9A6400]")}>
+                          <option value="">학생 고르기</option>
+                          {students.map((s) => <option key={s.id} value={s.id}>{s.studentNo} {s.name}</option>)}
+                        </select>
+                        <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-2.5 text-mute" />
+                      </label>
+                      <span className="shrink-0">{chip}</span>
+                    </span>
+                    <span className="hidden md:block">{x}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {students.length === 0 ? (
+          <p className="rounded-inner bg-bg py-6 text-center text-[13px] text-mute">이 범위에 학생이 없어요</p>
+        ) : noFile.length > 0 && ups.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-inner bg-bg px-3.5 py-3">
+            <p className="text-[13px] font-bold text-sub">자료 없는 학생 {noFile.length}명</p>
+            <span className="flex flex-wrap gap-1.5">
+              {noFile.map((s) => <span key={s.id} className="rounded-chip border border-line bg-[#fff] px-2 py-0.5 text-[12px] text-sub">{s.studentNo} {s.name}</span>)}
+            </span>
+          </div>
+        )}
+      </section>
+      ) : (
+      /* 학생 자료 (모두에게 하나 · 엑셀로: 학생마다 한 줄) */
       <section className="surface order-3 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-6" aria-label="학생 자료">
         <div className="hidden items-center gap-2 md:flex">
           <h2 className="min-w-0 flex-1 text-[17px] font-bold">학생 자료 <span className="font-normal text-mute">{students.length}명</span></h2>
@@ -256,16 +348,23 @@ export function CommonActivityView({ activity, students, made, label }: {
           </div>
         )}
       </section>
+      )}
 
       {/* 오른쪽 열 (모바일은 contents 로 풀어 순서대로) */}
       <div className="contents md:flex md:flex-col md:gap-6">
       {/* 자료 올리기 */}
       <section className="surface order-2 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="자료 올리기">
         <h2 className="hidden text-[15px] font-bold md:block">자료 올리기</h2>
-        <div className="flex gap-1 overflow-x-auto rounded-inner bg-soft p-1" role="tablist" aria-label="올리는 방식">
-          {MODES.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={mode === k} disabled={busy} onClick={() => setMode(k)}
-              className={cx("h-8 flex-1 whitespace-nowrap rounded-control px-1.5 text-[12px]", mode === k ? "border border-line bg-[#fff] font-bold" : "font-medium text-mute")}>{l}</button>
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="올리는 방식">
+          {MODES.map(({ k, label: l, sub, Icon }) => (
+            <button key={k} type="button" role="radio" aria-checked={mode === k} disabled={busy} onClick={() => pick(k)}
+              className={cx("flex items-center gap-3 rounded-inner border px-3.5 py-3 text-left disabled:opacity-60", mode === k ? "border-key bg-key-soft" : "border-line bg-[#fff]")}>
+              <span className={cx("flex size-10 shrink-0 items-center justify-center rounded-control text-key", mode === k ? "bg-[#fff]" : "bg-key-soft")}><Icon size={18} /></span>
+              <span className="min-w-0 flex-1">
+                <span className={cx("block text-[15px] font-bold", mode === k && "text-key-strong")}>{l}</span>
+                <span className="block text-[12px] text-mute">{sub}</span>
+              </span>
+            </button>
           ))}
         </div>
         {mode === "excel" ? (
@@ -297,58 +396,28 @@ export function CommonActivityView({ activity, students, made, label }: {
             <input ref={excelInput} type="file" accept=".xlsx" className="sr-only" aria-label="누가기록 양식"
               onChange={(e) => { void readExcel(e.target.files?.[0]); e.target.value = ""; }} />
           </>
-        ) : mode === "all" ? (
-          shared ? (
-            <div className="flex items-center gap-2 rounded-inner bg-bg px-3 py-2.5">
-              <FileChip name={shared.name} onRemove={busy ? undefined : () => setShared(null)} />
-              <span className="ml-auto shrink-0 text-[12px] text-mute">아직 조각 없는 {students.filter((s) => !done.has(s.id)).length}명에게</span>
-            </div>
-          ) : (
-            <UploadBox disabled={busy} onClick={() => sharedInput.current?.click()} title="모두에게 줄 자료 하나" sub="활동지 · 계획서 · 단체 결과물 — 한 번 읽고 모든 학생에게 같은 조각" />
-          )
-        ) : (
-          <UploadBox disabled={busy} onClick={() => (mode === "split" ? setSplitOpen(true) : input.current?.click())}
-            title={mode === "split" ? "합본 PDF 나누기" : "학생 자료 한꺼번에 올리기"}
-            sub={mode === "split" ? "한 PDF를 번호순 · 페이지 지정으로 학생마다 나눠요" : "파일 이름에 학번이나 이름"} />
-        )}
+        ) : mode === "all" && shared ? (
+          <div className="flex items-center gap-2 rounded-inner bg-bg px-3 py-2.5">
+            <FileChip name={shared.name} onRemove={busy ? undefined : () => setShared(null)} />
+            <span className="ml-auto shrink-0 text-[12px] text-mute">아직 조각 없는 {students.filter((s) => !done.has(s.id)).length}명에게</span>
+          </div>
+        ) : null}
         <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" aria-label="학생 자료"
           onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         <input ref={sharedInput} type="file" accept={ACCEPT} className="sr-only" aria-label="모두에게 줄 자료"
           onChange={(e) => { setShared(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-        {!toAll && mode !== "excel" && <span className="md:hidden"><Chips {...counts} /></span>}
-        {!toAll && mode !== "excel" && ups.length > 0 && <p className="hidden text-[12px] text-mute md:block">파일 {ups.length}개 · 맞춤 {ups.length - unknown.length} · 모름 {unknown.length}</p>}
         {splitOpen && (
           <PdfSplitDialog students={students.map((s) => ({ id: s.id, no: s.studentNo, name: s.name }))} onClose={() => setSplitOpen(false)}
             confirm={(n) => `${n}명 칸에 붙이기`} note="나눈 파일은 학생 칸에 붙어요 · [조각 한꺼번에 만들기]를 누르면 AI가 읽어요"
             run={async (parts) => {
               const no = new Map(students.map((s) => [s.id, `${s.studentNo} ${s.name}`]));
               const stamp = Date.now();
-              setUps((cur) => [...cur, ...parts.map((p, i) => ({ key: `${stamp}-s${i}`, studentId: p.studentId,
+              setUps((cur) => [...cur, ...parts.map((p, i) => ({ key: `${stamp}-s${i}`, studentId: p.studentId, how: "직접" as const,
                 file: new File([p.file], `${no.get(p.studentId)} ${p.range.from}–${p.range.to}쪽.pdf`, { type: "application/pdf" }) }))]);
               return null;
             }} />
         )}
       </section>
-
-      {/* 누구 것인지 모름 */}
-      {unknown.length > 0 && !toAll && mode !== "excel" && (
-        <section className="surface order-4 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="누구 것인지 모름">
-          <h2 className="text-[15px] font-bold">누구 것인지 모름 <span className="font-normal text-mute">{unknown.length}</span></h2>
-          {unknown.map((u) => (
-            <div key={u.key} className="flex flex-col items-start gap-2">
-              <FileChip name={u.file.name} onRemove={() => remove(u.key)} />
-              <label className="relative w-full">
-                <select value="" onChange={(e) => assign(u.key, e.target.value)} aria-label={`${u.file.name} 학생 고르기`}
-                  className="h-10 w-full appearance-none rounded-control bg-soft px-3 pr-9 text-[14px] text-sub outline-none focus:ring-2 focus:ring-key">
-                  <option value="">학생 고르기</option>
-                  {students.map((s) => <option key={s.id} value={s.id}>{s.studentNo} {s.name}</option>)}
-                </select>
-                <ChevronDown size={16} className="pointer-events-none absolute right-3 top-3 text-mute" />
-              </label>
-            </div>
-          ))}
-        </section>
-      )}
 
       {/* 조각 한꺼번에 만들기 (모바일 맨 위) */}
       <section className="surface order-1 flex flex-col gap-3 rounded-card p-4 md:order-none md:p-5" aria-label="조각 한꺼번에 만들기">
