@@ -1,5 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { RememberPick } from "@/components/writing/remember-pick";
+import { readPick } from "@/lib/domain/compose";
 import { List } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/shell/app-shell";
 import { cx } from "@/components/ui";
@@ -41,7 +44,11 @@ export default async function TextsPage({ searchParams }: Props) {
   const who = parseTextsWho(q.who);
   const whoQ = who === "all" ? "all" : undefined;
   const opts = await textsOptions(v, tab);
-  const opt = pickOption(opts, q);
+  // 마지막에 본 분반 · 반 · 동아리 (탭마다 쿠키 — 내부 id 만). 주소에 고른 자리가 없을 때만
+  const lastKey = `schs-texts-${tab}`;
+  const last = readPick((await cookies()).get(lastKey)?.value)?.join("|");
+  const remembered = !q.course && !q.club && last ? opts.find((o) => o.key === last && (!q.area || o.key === q.area || o.key.startsWith(`${q.area}:`))) : undefined;
+  const opt = remembered ?? pickOption(opts, q);
   const tabHref = (t: TextsTab) => href({ tab: t === "setuk" ? undefined : t, who: whoQ });
   const optHref = (query: Record<string, string>, w: TextsWho = who) => href({ tab: tab === "setuk" ? undefined : tab, ...query, who: w === "all" ? "all" : undefined });
 
@@ -93,6 +100,7 @@ export default async function TextsPage({ searchParams }: Props) {
 
   return (
     <>
+      {opt && <RememberPick name={lastKey} value={opt.key} />}
       <PageHeader title="글 모아 보기" actions={<TextsActions {...actions} />} />
       <PageBody>
         <TextsActions {...actions} mobile />
