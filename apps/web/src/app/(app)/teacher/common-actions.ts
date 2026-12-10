@@ -7,7 +7,7 @@ import { PIECE_MAX, PIECE_MIN } from "@/lib/domain/merge";
 import { seoulNow } from "@/lib/domain/night";
 import { schoolYear } from "@/lib/domain/curriculum";
 import type { Viewer } from "@/lib/domain/types";
-import { readEvidence, type EvidenceResult } from "@/lib/server/ai/read-evidence";
+import { readEvidence, type EvidenceFile, type EvidenceResult } from "@/lib/server/ai/read-evidence";
 import { matchImport } from "@/lib/domain/texts-import";
 import { resolveScope } from "@/lib/server/common-activity";
 import { readTemplateFile } from "@/lib/server/excel";
@@ -81,16 +81,33 @@ export async function summarizeCommonFile(form: FormData): Promise<EvidenceResul
   const mode = form.get("mode") === "log" ? "log" : "analysis";
   // 원본 보기 (N92): 학생 자료는 원본도 남긴다(보존 기간 뒤 자동 파기). 다시 시도 · 다시 올리기는 같은 이름 · 크기면 건너뜀.
   // 저장이 안 돼도(0043 전 등) 읽기는 그대로 한다
-  if (mode === "analysis") {
-    const kept = await repo.listCommonFiles([t.a.id]);
-    if (!kept.some((f) => f.studentId === t.student.id && f.fileName === file.name && f.size === file.bytes.length && f.filePath)) {
-      await repo.addCommonFile({ activityId: t.a.id, studentId: t.student.id, fileName: file.name, mime: file.mime, size: file.bytes.length, uploaderId: t.v.accountId }, file.bytes)
-        .catch((e) => console.error("공통 활동 원본을 남기지 못했어요", e instanceof Error ? e.message : e));
-    }
-  }
+  if (mode === "analysis") await keepOriginal(t, file).catch((e) => console.error("공통 활동 원본을 남기지 못했어요", e instanceof Error ? e.message : e));
   const r = await readEvidence(file, { mode, kind: `${t.r.kind} · ${t.a.name}`, context: t.a.description || null, people: peopleAround(t.student, await repo.listStudents({ external: true })) });
   await repo.audit(t.v.accountId, "common.ai_file", `${t.r.ref.kind} ${t.student.pseudonymId}`);
   return r;
+}
+
+/** 원본 한 파일 남기기 · 같은 학생에 같은 이름 · 크기 원본이 있으면 건너뜀 */
+async function keepOriginal(t: NonNullable<Awaited<ReturnType<typeof activityTarget>>>, file: EvidenceFile) {
+  const kept = await repo.listCommonFiles([t.a.id]);
+  if (kept.some((f) => f.studentId === t.student.id && f.fileName === file.name && f.size === file.bytes.length && f.filePath)) return;
+  await repo.addCommonFile({ activityId: t.a.id, studentId: t.student.id, fileName: file.name, mime: file.mime, size: file.bytes.length, uploaderId: t.v.accountId }, file.bytes);
+}
+
+/** 원본만 올리기 (N94): 이미 조각을 만든 학생 — AI로 다시 읽지 않고 원본만 남긴다 (큰 PDF는 브라우저가 나눠 여러 번) */
+export async function uploadCommonOriginal(form: FormData): Promise<{ error?: string }> {
+  const t = await activityTarget(String(form.get("activityId") ?? ""), String(form.get("studentId") ?? ""));
+  if (!t) return { error: NO };
+  const file = await takeEvidenceFile(form);
+  if (typeof file === "string") return { error: file };
+  try {
+    await keepOriginal(t, file);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "원본을 올리지 못했어요" };
+  }
+  await repo.audit(t.v.accountId, "common.original", `${t.r.ref.kind} ${t.student.pseudonymId}`);
+  revalidatePath(t.r.backHref.split("?")[0]);
+  return {};
 }
 
 export type CommonExcelRead =

@@ -33,7 +33,7 @@ const LABEL: Record<string, string> = {
   "behavior.menu": "키워드 메뉴판 고침", "record.ai_behavior": "AI 행발 키워드 초안",
   "class_write.start": "반 전체 글 쓰기", "class_write.done": "반 전체 글 쓰기 끝", "records.export_xlsx": "기록 엑셀 받기", "records.copy_tsv": "시트용 복사",
   "service.ai.shorten": "AI 봉사 활동내용 줄이기", "service.activity_edit": "봉사 활동내용 고침", "setuk.ai_merge": "AI 메모 모아 쓰기 (세특)", "record.ai_merge": "AI 메모 모아 쓰기 (기록)",
-  "common.create": "공통 활동 등록", "common.ai_file": "AI 자료 요약 (공통 활동)", "common.piece": "공통 활동 조각",
+  "common.create": "공통 활동 등록", "common.ai_file": "AI 자료 요약 (공통 활동)", "common.piece": "공통 활동 조각", "common.original": "공통 활동 원본 올리기",
   "counsel.add": "상담 기록", "counsel.revise": "상담 기록 수정", "counsel.ai_summary": "AI 상담 요약", "career.update": "희망 진로 변경", "recs.ai": "AI 추천",
   // 성적·최저·야자
   "scores.upload": "성적 업로드", "scores.targets": "목표 대학 설정", "minimum.rule.add": "최저 기준 추가", "minimum.rule.archive": "최저 기준 내림",

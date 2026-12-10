@@ -6,7 +6,7 @@ import { ChevronDown, FileSpreadsheet, FileUp, Files, Paperclip, Scissors, Spark
 import { Button, Tag, cx } from "@/components/ui";
 import { prepareUpload } from "@/lib/client/shrink-upload";
 import { matchFileWhy, type Matchable, type MatchHow } from "@/lib/domain/common-activity";
-import { readCommonExcel, saveCommonPiece, summarizeCommonFile } from "@/app/(app)/teacher/common-actions";
+import { readCommonExcel, saveCommonPiece, summarizeCommonFile, uploadCommonOriginal } from "@/app/(app)/teacher/common-actions";
 import { ACCEPT } from "./evidence-files";
 import { PdfSplitDialog } from "./pdf-split-dialog";
 import { OriginalViewer, OriginalsCard, type OriginalFile } from "./common-original-viewer";
@@ -83,6 +83,30 @@ export function CommonActivityView({ activity, students, made, label, originals 
 }) {
   const router = useRouter();
   const [viewing, setViewing] = useState<string | null>(null);
+  // 원본만 올리기 (N94): 이미 조각을 만든 학생 — 고른 학생 · 올리는 중 · 실패 문구
+  const origInput = useRef<HTMLInputElement>(null);
+  const origFor = useRef<string | null>(null);
+  // 학생 줄에서 바로 파일 올리기 (N95)
+  const rowInput = useRef<HTMLInputElement>(null);
+  const rowFor = useRef<string | null>(null);
+  const [origBusy, setOrigBusy] = useState<string | null>(null);
+  const [origErr, setOrigErr] = useState<{ id: string; msg: string } | null>(null);
+  const uploadOriginal = async (studentId: string, file: File) => {
+    setOrigBusy(studentId);
+    setOrigErr(null);
+    let err: string | null = null;
+    for (const part of await prepareUpload(file)) {
+      const fd = new FormData();
+      fd.set("activityId", activity.id);
+      fd.set("studentId", studentId);
+      fd.set("file", part);
+      const r = await uploadCommonOriginal(fd).catch(() => ({ error: "원본을 올리지 못했어요" }));
+      if (r.error) { err = r.error; break; }
+    }
+    setOrigBusy(null);
+    if (err) setOrigErr({ id: studentId, msg: err });
+    router.refresh();
+  };
   const withFile = students.filter((s) => originals.some((f) => f.studentId === s.id));
   const input = useRef<HTMLInputElement>(null);
   const [ups, setUps] = useState<Up[]>([]);
@@ -239,7 +263,6 @@ export function CommonActivityView({ activity, students, made, label, originals 
   const fileMode = mode === "each" || mode === "split";
   // 못 맞춘 파일을 위로
   const shownUps = [...unknown, ...ups.filter((u) => u.studentId)];
-  const noFile = students.filter((s) => !byStudent.has(s.id) && !done.has(s.id));
   const [over, setOver] = useState(false);
 
   return (
@@ -305,13 +328,55 @@ export function CommonActivityView({ activity, students, made, label, originals 
         )}
         {students.length === 0 ? (
           <p className="rounded-inner bg-bg py-6 text-center text-[13px] text-mute">이 범위에 학생이 없어요</p>
-        ) : noFile.length > 0 && ups.length > 0 && (
-          <div className="flex flex-col gap-2 rounded-inner bg-bg px-3.5 py-3">
-            <p className="text-[13px] font-bold text-sub">자료 없는 학생 {noFile.length}명</p>
-            <span className="flex flex-wrap gap-1.5">
-              {noFile.map((s) => <span key={s.id} className="rounded-chip border border-line bg-[#fff] px-2 py-0.5 text-[12px] text-sub">{s.studentNo} {s.name}</span>)}
-            </span>
+        ) : (
+          /* 아직 조각이 없는 학생 (N95 2072:405 · 2072:440): 줄마다 파일을 바로 올려 그 학생 칸에 붙인다 */
+          students.some((s) => !hadPiece.has(s.id)) && (
+          <div>
+            <p className="flex items-center gap-1.5 rounded-control bg-bg px-3.5 py-2.5 text-[13px] font-bold text-sub">
+              아직 조각이 없는 학생 <span className="font-normal text-mute">{students.filter((s) => !hadPiece.has(s.id)).length}명 · 줄마다 파일을 바로 올려요</span>
+            </p>
+            <ul>
+              {students.filter((s) => !hadPiece.has(s.id)).map((s) => {
+                const files = byStudent.get(s.id) ?? [];
+                const st = status(s.id);
+                const tail = (
+                  <span className="flex shrink-0 items-center gap-2">
+                    {st && <span className={cx("whitespace-nowrap rounded-chip px-1.5 py-0.5 text-[12px] font-bold", STATUS_CHIP[st])} title={failed.get(s.id)}>{st}</span>}
+                    {!done.has(s.id) && (
+                      <button type="button" disabled={busy} onClick={() => { rowFor.current = s.id; rowInput.current?.click(); }}
+                        className="inline-flex h-8 items-center whitespace-nowrap rounded-control border border-line bg-[#fff] px-2.5 text-[13px] font-bold text-key-strong disabled:opacity-60">
+                        {files.length ? "파일 더하기" : "파일 올리기"}
+                      </button>
+                    )}
+                  </span>
+                );
+                return (
+                  <li key={s.id} className="flex flex-col gap-1.5 border-t border-line py-3 md:flex-row md:items-center md:gap-3 md:px-3.5 md:py-2.5">
+                    <span className="flex min-w-0 items-center gap-2 md:w-[200px] md:shrink-0">
+                      <span title={s.studentNo} className="min-w-12 max-w-[96px] shrink-0 truncate whitespace-nowrap tabular-nums text-[13px] text-mute">{s.studentNo}</span>
+                      <span className="min-w-0 truncate text-[15px] font-medium">{s.name}</span>
+                      <span className="md:hidden">{tail}</span>
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-wrap gap-1">
+                      {files.length ? files.map((u) => <FileChip key={u.key} name={u.file.name} onRemove={busy ? undefined : () => remove(u.key)} />)
+                        : <span className="text-[13px] text-faint">{done.has(s.id) ? "" : "자료 없음"}</span>}
+                    </span>
+                    <span className="hidden md:block">{tail}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <input ref={rowInput} type="file" multiple accept={ACCEPT} className="sr-only" aria-label="이 학생 자료"
+              onChange={(e) => {
+                const id = rowFor.current;
+                const list = [...(e.target.files ?? [])];
+                e.target.value = "";
+                if (!id || !list.length) return;
+                const stamp = Date.now();
+                setUps((cur) => [...cur, ...list.map((file, i) => ({ key: `${stamp}-r${i}-${file.name}`, file, studentId: id, how: "직접" as const }))]);
+              }} />
           </div>
+          )
         )}
         {/* 이미 조각을 만든 학생 (N94 2070:405 · 2070:443): 서버가 준 made 기준 · 원본이 있으면 [원본 ›] */}
         {hadPiece.size > 0 && (
@@ -324,13 +389,16 @@ export function CommonActivityView({ activity, students, made, label, originals 
                 const tail = (
                   <span className="flex shrink-0 items-center gap-1.5">
                     <span className="whitespace-nowrap rounded-chip bg-ok-soft px-1.5 py-0.5 text-[12px] font-bold text-ok">조각 만듦</span>
-                    {withFile.some((x) => x.id === s.id) && (
+                    {withFile.some((x) => x.id === s.id) ? (
                       <button type="button" onClick={() => setViewing(s.id)} className="whitespace-nowrap text-[13px] font-bold text-key-strong">원본 ›</button>
+                    ) : (
+                      <button type="button" disabled={!!origBusy} onClick={() => { origFor.current = s.id; origInput.current?.click(); }}
+                        className="whitespace-nowrap text-[13px] font-bold text-sub disabled:opacity-60">{origBusy === s.id ? "올리는 중…" : "원본 올리기"}</button>
                     )}
                   </span>
                 );
                 return (
-                  <li key={s.id} className="flex flex-col gap-1.5 border-t border-line py-3 md:flex-row md:items-center md:gap-3 md:px-3.5 md:py-2.5">
+                  <li key={s.id} className="flex flex-col gap-1.5 border-t border-line py-3 md:flex-row md:flex-wrap md:items-center md:gap-3 md:px-3.5 md:py-2.5">
                     <span className="flex min-w-0 items-center gap-2 md:w-[200px] md:shrink-0">
                       <span title={s.studentNo} className="min-w-12 max-w-[96px] shrink-0 truncate whitespace-nowrap tabular-nums text-[13px] text-mute">{s.studentNo}</span>
                       <span className="min-w-0 truncate text-[15px] font-medium">{s.name}</span>
@@ -338,10 +406,13 @@ export function CommonActivityView({ activity, students, made, label, originals 
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[13px] text-sub" title={pieces[s.id]}>{pieces[s.id] ?? ""}</span>
                     <span className="hidden md:block">{tail}</span>
+                    {origErr?.id === s.id && <span className="text-[12px] text-bad md:basis-full" role="alert">{origErr.msg}</span>}
                   </li>
                 );
               })}
             </ul>
+            <input ref={origInput} type="file" accept={ACCEPT} className="sr-only" aria-label="원본 파일"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f && origFor.current) void uploadOriginal(origFor.current, f); }} />
           </div>
         )}
       </section>
