@@ -503,10 +503,10 @@ export async function joinRecordSentences(input: RecordKey & { keys: string[]; u
   if ("error" in t) return { ok: false, error: t.error };
   const p = FitSchema.omit({ text: true }).safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "입력을 확인해 주세요" };
-  const [list, confirmed] = await Promise.all([repo.listPieceSentences(sentenceScope.record(t.area, input.clubId), input.studentId), confirmedRecordRec(t.area, t.student.id)]);
-  const picked = sentencesToJoin(input.keys.slice(0, 200), list, confirmed?.createdAt);
-  if (!picked.length) return { ok: false, error: confirmed ? "확정 뒤에 새로 쓴 조각 문장이 없어요 · 확정한 글은 AI가 다시 쓰지 않아요" : "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
-  const r = await joinPieceSentences({ kind: t.area, context: t.clubName, student: t.student, sentences: picked.map((x) => x.content), gate: recordGate(t.area, p.data), limit: recordMax(t.area, p.data.unit), keep: confirmed?.content });
+  // 조각별 → 합치기 (2026-12-10 사용자): 조각 문장만으로 새 글 — 원래 쓴 글 · 확정본은 섞지 않는다(저장된 버전으로 따로 남음)
+  const picked = sentencesToJoin(input.keys.slice(0, 200), await repo.listPieceSentences(sentenceScope.record(t.area, input.clubId), input.studentId));
+  if (!picked.length) return { ok: false, error: "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
+  const r = await joinPieceSentences({ kind: t.area, context: t.clubName, student: t.student, sentences: picked.map((x) => x.content), gate: recordGate(t.area, p.data), limit: recordMax(t.area, p.data.unit) });
   await repo.audit(t.v.accountId, "record.join_sentences", `${t.area} ${t.student.pseudonymId} ${picked.length}`);
   return toDraft(r);
 }

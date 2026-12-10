@@ -587,34 +587,20 @@ const JOIN_RULES = (range: LengthRange) => `
  * ② 조각 문장 합치기: 문장은 거의 그대로 잇고 분량 게이트만 맞춘다.
  * keep(확정본)이 있으면 한 글자도 안 바꾸고, 새 문장만 이어 뒤에 붙인다 (확정 글 잠금).
  */
-export async function joinPieceSentences(input: { kind: WriteKind; context?: string; student: Student; sentences: string[]; gate: Gate; limit: number; keep?: string }): Promise<WriteResult> {
+export async function joinPieceSentences(input: { kind: WriteKind; context?: string; student: Student; sentences: string[]; gate: Gate; limit: number }): Promise<WriteResult> {
   const { student } = input;
   const pid = student.pseudonymId;
-  const whole = input.gate;
-  const keep = input.keep?.trim() ?? "";
-  const keptLen = keep ? measure(keep, whole.unit) : 0;
-  const gate = keep ? appendBand(whole, keptLen) : whole;
-  if (!gate) return { text: "", sample: false, notice: "확정한 글이 이미 목표 범위에 닿아 더할 자리가 없어요" };
-  const limit = Math.max(1, input.limit - (keep ? keptLen + 1 : 0));
+  const gate = input.gate;
   const sents = input.sentences.map((s) => scrubIdentity(s, student, pid).text.trim()).filter(Boolean);
   if (!sents.length) return { text: "", sample: false, notice: "합칠 문장이 없어요 · 조각마다 문장을 먼저 써 주세요" };
-  const join = (t: string) => (keep ? `${keep} ${t.trim()}` : t.trim());
   const range: LengthRange = { unit: gate.unit, min: gate.lo, max: gate.hi, capped: false };
-  const content = [
-    `학생: ${pid}`, `분량: ${target(range)}${keep ? " (새로 이을 글만 — 지금 글은 세지 않음)" : ""}`, "",
-    ...(keep ? ["<지금 글 — 고치지 않음>", scrubIdentity(keep, student, pid).text, "</지금 글>", "<문장>은 <지금 글> 바로 뒤에 붙는다. 지금 글에 있는 사실은 되풀이하지 않는다.", ""] : []),
-    "<문장>", ...sents.map((s, i) => `${i + 1}. ${s}`), "</문장>",
-  ].join("\n");
+  const content = [`학생: ${pid}`, `분량: ${target(range)}`, "", "<문장>", ...sents.map((s, i) => `${i + 1}. ${s}`), "</문장>"].join("\n");
   const r = await rewrite({ kind: input.kind, context: input.context, student, range, system: JOIN_RULES(range), content, fallback: () => sents.join(" "), keepLong: true });
   if (r.sample || !r.text) {
-    const text = join(fitToMax(r.text || polishStyle(sents.join(" ")), { unit: gate.unit, max: limit }));
-    return { text, sample: true, notice: r.notice ?? "AI 없이 문장을 이어 붙였어요", gate: gateResult(text, whole, 0) };
+    const text = fitToMax(r.text || polishStyle(sents.join(" ")), { unit: gate.unit, max: input.limit }).trim();
+    return { text, sample: true, notice: r.notice ?? "AI 없이 문장을 이어 붙였어요", gate: gateResult(text, gate, 0) };
   }
-  const fit = await fitToGate({ kind: input.kind, context: input.context, student, text: dropPseudonym(r.text, pid), gate, limit, evidence: sents, keep: keep || undefined });
-  const text = join(fit.text);
-  return {
-    text, sample: false,
-    notice: [keep ? "확정한 앞부분은 그대로 두고 새 문장만 이어 붙였어요" : null, fit.notice].filter(Boolean).join(" · ") || undefined,
-    gate: gateResult(text, whole, fit.rounds, { thin: fit.thin, append: keep ? { kept: keptLen, added: measure(fit.text, whole.unit) } : undefined }),
-  };
+  const fit = await fitToGate({ kind: input.kind, context: input.context, student, text: dropPseudonym(r.text, pid), gate, limit: input.limit, evidence: sents });
+  const text = fit.text.trim();
+  return { text, sample: false, notice: fit.notice, gate: gateResult(text, gate, fit.rounds, { thin: fit.thin }) };
 }

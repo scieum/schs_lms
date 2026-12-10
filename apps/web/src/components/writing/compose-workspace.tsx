@@ -362,6 +362,8 @@ export function ComposeWorkspace({
     });
   };
   const sentBusy = writingIds.size > 0;
+  const [origOpen, setOrigOpen] = useState(false);
+  const [origCopied, setOrigCopied] = useState(false);
 
   // ---------- 도구 줄 (근거 · 다른 버전 · 역량 보기 · 기재요령 · 보관함 · 성취수준 · 키워드 메뉴판) ----------
   const [competency, setCompetency] = useState(false);
@@ -467,7 +469,6 @@ export function ComposeWorkspace({
       <p className="text-[12px] text-sub break-keep">
         고른 조각 {picked.length}개 중 문장 {joinable.length}개 · 문장은 거의 그대로 잇고 겹친 말만 정리해요
         {noSentence.length > 0 && <span className="text-[#9A6400]"> · 문장 없는 조각 {noSentence.length}개는 빠져요</span>}
-        {confirmed && <span> · 확정한 글은 그대로 두고 확정 뒤에 쓴 문장만 이어요</span>}
       </p>
     </div>
   );
@@ -493,6 +494,19 @@ export function ComposeWorkspace({
         <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{word}</h2>
         {modeToggle}
       </div>
+      {/* 조각별 → 합치기 (N91c 2073:405 · 2073:417): 원래 쓴 글은 섞지 않고 따로 — 저장된 버전으로 남아 있다 */}
+      {mode === "join" && initial.trim() && (
+        <div className="flex flex-col gap-1 rounded-inner border border-line bg-soft px-3.5 py-3">
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 text-[13px] font-bold">원래 쓴 글 · 따로 보관돼요</span>
+            <span className="shrink-0 text-[12px] tabular-nums text-mute">{measure(initial.trim(), unit).toLocaleString()}{u}</span>
+            <button type="button" onClick={() => setOrigOpen(!origOpen)} className="shrink-0 whitespace-nowrap text-[12px] font-bold text-key-strong">{origOpen ? "접기" : "펼치기"}</button>
+            <button type="button" onClick={() => { void navigator.clipboard?.writeText(initial.trim()); setOrigCopied(true); }} className="shrink-0 whitespace-nowrap text-[12px] font-bold text-key-strong">{origCopied ? "복사함" : "복사"}</button>
+          </span>
+          <span className={cx("whitespace-pre-wrap text-[13px] text-sub break-keep", !origOpen && "line-clamp-2")}>{initial.trim()}</span>
+        </div>
+      )}
+      {mode === "join" && <p className="-mt-1.5 text-[12px] text-mute break-keep">조각 문장만으로 새 글을 만들어요 · 원래 글은 섞지 않아요</p>}
       {mode === "append" && (
         <div className="flex flex-col gap-1 rounded-inner border border-line bg-soft px-3.5 py-3">
           <span className="flex items-center gap-1.5">
