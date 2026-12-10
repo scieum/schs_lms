@@ -2,66 +2,75 @@
 import { useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { cx } from "@/components/ui";
-import type { PieceSentence } from "@/lib/domain/piece-sentence";
+import { activityTag, stripActivity } from "@/lib/domain/activity-name";
+import type { MergePiece } from "@/lib/domain/merge";
+import { SENTENCE_MAX } from "@/lib/domain/piece-sentence";
+import { PieceChip } from "./piece-chip";
 
-// 조각마다 생기부 문장 (Figma N91a 2064:405 · b 2064:497): 조각 행 아래 칸.
-// 없음 → [✦ 이 조각 문장 쓰기] · 있음 → 문장 + [고치기] [다시 쓰기] · 고치는 중 → 글 칸 + [저장] [취소]. 문장은 조각마다 남는다(저장 버튼과 상관없이).
+// 조각별 글 (Figma N91d PC 2076:2226 · 모바일 2076:2280): 오른쪽 칸에 조각마다 큰 글 칸 — 따로 쓰고 저장한 뒤 나중에 합친다.
+// 머리(출처 · 날짜 · 활동명 · ✓씀) → 조각 글 한 줄(펼치기) → 글 칸 → 분량 · [✦ AI로 쓰기 / 다시 쓰기] [저장].
 
-export function SentenceBox({ sentence, writing, aiOn, onWrite, onSave }: {
-  sentence?: PieceSentence;
+const md = (d: string | null) => (d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : "지금");
+
+export function PieceSentenceCard({ piece, value, saved, writing, aiOn, count, onChange, onWrite, onSave }: {
+  piece: MergePiece;
+  /** 글 칸에 보이는 글 (고치는 중이면 저장 전 글) */
+  value: string;
+  /** 저장된 문장 */
+  saved: string;
   writing: boolean;
   aiOn: boolean;
+  /** "412B" 처럼 */
+  count: string;
+  onChange: (v: string) => void;
   onWrite: () => void;
   /** 오류 문구 또는 null */
-  onSave: (content: string) => Promise<string | null>;
+  onSave: () => Promise<string | null>;
 }) {
-  const [edit, setEdit] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
-  const has = !!sentence?.content.trim();
+  const act = activityTag(piece.text);
+  const body = act ? stripActivity(piece.text) : piece.text.trim();
+  const dirty = value !== saved;
+  const has = !!saved.trim();
   const save = async () => {
-    if (edit === null) return;
     setSaving(true); setErr("");
-    const e = await onSave(edit);
+    const e = await onSave();
     setSaving(false);
-    if (e) setErr(e); else setEdit(null);
+    if (e) setErr(e);
   };
   return (
-    <div className={cx("ml-[30px] flex flex-col gap-1.5 rounded-inner px-3 py-2.5", has ? "bg-key-soft" : "bg-bg")}>
-      <span className="flex items-center gap-1.5">
-        <span className={cx("text-[11px] font-bold", has ? "text-key-strong" : "text-mute")}>생기부 문장</span>
-        {has && edit === null && <span className="inline-flex items-center gap-0.5 rounded-chip bg-ok-soft px-1.5 text-[11px] font-bold text-ok"><Check size={11} aria-hidden /> 씀</span>}
+    <li className="flex flex-col gap-2.5 rounded-inner border border-line bg-[#fff] px-4 py-3.5">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <PieceChip source={piece.source} />
+        <span className="shrink-0 text-[12px] tabular-nums text-mute">{md(piece.date)}</span>
+        <span className="min-w-0 flex-1 truncate text-[14px] font-bold">{act}</span>
+        {has && !dirty && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-chip bg-ok-soft px-1.5 text-[11px] font-bold text-ok"><Check size={11} aria-hidden /> 씀</span>}
+        {dirty && <span className="shrink-0 whitespace-nowrap rounded-chip bg-wait-soft px-1.5 text-[11px] font-bold text-[#9A6400]">저장 안 함</span>}
       </span>
-      {edit !== null ? (
-        <>
-          <textarea value={edit} onChange={(e) => setEdit(e.target.value)} autoFocus maxLength={1500} aria-label="생기부 문장 고치기" disabled={saving}
-            className="min-h-20 w-full resize-y rounded-control border border-key bg-[#fff] px-2.5 py-2 text-[14px] leading-6 [field-sizing:content] focus:outline-none md:text-[13px]" />
-          <span className="flex justify-end gap-1.5">
-            <button type="button" onClick={() => { setEdit(null); setErr(""); }} disabled={saving} className="h-9 whitespace-nowrap rounded-control border border-hair bg-[#fff] px-3 text-[14px] font-bold md:h-7 md:text-[12px]">취소</button>
-            <button type="button" onClick={save} disabled={saving} className="h-9 whitespace-nowrap rounded-control bg-key px-3 text-[14px] font-bold text-[#fff] disabled:opacity-50 md:h-7 md:text-[12px]">{saving ? "저장 중…" : "저장"}</button>
-          </span>
-        </>
-      ) : has ? (
-        <>
-          <p className="text-[14px] leading-6 break-keep md:text-[13px] md:leading-5">{sentence!.content}</p>
-          <span className="flex gap-3">
-            <button type="button" onClick={() => setEdit(sentence!.content)} disabled={writing} className="text-[13px] font-bold text-key-strong md:text-[12px]">고치기</button>
-            {aiOn && <button type="button" onClick={onWrite} disabled={writing} className="text-[13px] font-bold text-sub disabled:opacity-50 md:text-[12px]">{writing ? "쓰는 중…" : "다시 쓰기"}</button>}
-          </span>
-        </>
-      ) : (
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] text-mute md:text-[12px]">아직 문장이 없어요</span>
-          {aiOn && (
-            <button type="button" onClick={onWrite} disabled={writing}
-              className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-control border border-hair bg-[#fff] px-2.5 text-[14px] font-bold disabled:opacity-50 md:h-7 md:text-[12px]">
-              <Sparkles size={12} aria-hidden /> {writing ? "쓰는 중…" : "이 조각 문장 쓰기"}
-            </button>
-          )}
-          <button type="button" onClick={() => setEdit("")} className="text-[13px] font-bold text-sub md:text-[12px]">직접 쓰기</button>
-        </span>
-      )}
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className={cx("text-left text-[12px] leading-5 text-mute break-keep", !open && "line-clamp-1")}>
+        조각 · {body} <b className="font-bold text-sub">{open ? "접기" : "펼치기"}</b>
+      </button>
+      <textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={SENTENCE_MAX} disabled={writing || saving}
+        aria-label={`${act || "조각"} 생기부 문장`} placeholder="이 조각으로 쓸 생기부 문장을 여기에 써요"
+        className="min-h-[120px] w-full resize-y rounded-control border border-hair bg-bg px-3.5 py-3 text-[15px] leading-[26px] [field-sizing:content] focus:border-key focus:outline-none disabled:opacity-60 md:min-h-[140px] md:text-[14px] md:leading-6" />
+      <span className="flex items-center gap-1.5">
+        <span className="min-w-0 flex-1 text-[12px] tabular-nums text-mute">{count}</span>
+        {aiOn && (
+          <button type="button" onClick={onWrite} disabled={writing || saving}
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-control border border-key bg-[#fff] px-3 text-[13px] font-bold text-key-strong hover:bg-key-soft disabled:opacity-50 md:h-8">
+            <Sparkles size={13} aria-hidden /> {writing ? "쓰는 중…" : has ? "다시 쓰기" : "AI로 쓰기"}
+          </button>
+        )}
+        <button type="button" onClick={save} disabled={!dirty || saving || writing}
+          className={cx("h-9 shrink-0 whitespace-nowrap rounded-control px-3 text-[13px] font-bold disabled:opacity-50 md:h-8",
+            dirty ? "bg-key text-[#fff] hover:bg-key-strong" : "border border-hair bg-[#fff] text-ink")}>
+          {saving ? "저장 중…" : "저장"}
+        </button>
+      </span>
       {err && <p role="alert" className="text-[12px] font-bold text-bad">{err}</p>}
-    </div>
+    </li>
   );
 }

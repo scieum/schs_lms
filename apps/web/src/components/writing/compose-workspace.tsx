@@ -9,7 +9,7 @@ import { bandText, parseTol, tolKey, traceLine, type ReviseKind } from "@/lib/do
 import type { Importance, MergePiece } from "@/lib/domain/merge";
 import type { AiDraftResult } from "@/lib/domain/writing";
 import type { PieceSentence } from "@/lib/domain/piece-sentence";
-import { SentenceBox } from "./sentence-box";
+import { PieceSentenceCard } from "./sentence-box";
 import type { AiFixResult, VariantMode, VariantsActionResult } from "@/lib/domain/variants";
 import type { GuideArea } from "@/lib/domain/guide-bank";
 import type { LibraryArea } from "@/lib/domain/library";
@@ -321,7 +321,10 @@ export function ComposeWorkspace({
     // 학생이 바뀌면 부모가 key 로 새로 그린다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const putSent = (key: string, x: PieceSentence | null) => setSents((cur) => { const n = { ...cur }; if (x) n[key] = x; else delete n[key]; return n; });
+  // 조각별 글 칸에서 고치는 중인 글 (저장 전) — N91d
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const dropDraft = (key: string) => setDrafts((cur) => { const n = { ...cur }; delete n[key]; return n; });
+  const putSent = (key: string, x: PieceSentence | null) => { dropDraft(key); setSents((cur) => { const n = { ...cur }; if (x) n[key] = x; else delete n[key]; return n; }); };
   const mark = (key: string, on: boolean) => setWritingIds((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n; });
   const writeSentence = async (key: string) => {
     mark(key, true);
@@ -337,8 +340,9 @@ export function ComposeWorkspace({
     putSent(key, r.sentence);
     return null;
   };
-  const noSentence = picked.filter((p) => !sents[p.id]?.content.trim());
-  const joinable = picked.filter((p) => sents[p.id]?.content.trim());
+  const sentOf = (key: string) => drafts[key] ?? sents[key]?.content ?? "";
+  const noSentence = picked.filter((p) => !sentOf(p.id).trim());
+  const joinable = picked.filter((p) => sentOf(p.id).trim());
   const writeMissing = async () => {
     setError("");
     const todo = noSentence.map((p) => p.id);
@@ -349,6 +353,12 @@ export function ComposeWorkspace({
     const id = ++req.current;
     setError(""); setTrace(""); setBusy(true); setRunning(joinable.length);
     start(async () => {
+      // 저장 안 한 조각 글은 먼저 저장하고 합친다
+      for (const p of joinable) {
+        if (drafts[p.id] === undefined || drafts[p.id] === (sents[p.id]?.content ?? "")) continue;
+        const e = await saveSentence(p.id, drafts[p.id]);
+        if (e) { if (id === req.current) { setBusy(false); setError(e); } return; }
+      }
       let r: AiDraftResult;
       try { r = await adapter.sentences.join(joinable.map((p) => p.id), unit, max, tol); }
       catch { r = { ok: false, error: "AI 처리 중 문제가 생겼어요. 다시 눌러 주세요" }; }
@@ -363,7 +373,7 @@ export function ComposeWorkspace({
   };
   const sentBusy = writingIds.size > 0;
   // 조각별 → 합치기 (N91c 2073:405 · 2073:417): 합치기 전엔 원래 쓴 글을 가리고 빈 자리만 — 원래 글은 저장된 버전으로 남는다
-  const veiled = mode === "join" && !!initial.trim() && text === initial;
+  const veiled = mode === "join" && text === initial;
 
   // ---------- 도구 줄 (근거 · 다른 버전 · 역량 보기 · 기재요령 · 보관함 · 성취수준 · 키워드 메뉴판) ----------
   const [competency, setCompetency] = useState(false);
@@ -467,7 +477,7 @@ export function ComposeWorkspace({
         </button>
       </div>
       <p className="text-[12px] text-sub break-keep">
-        고른 조각 {picked.length}개 중 문장 {joinable.length}개 · 문장은 거의 그대로 잇고 겹친 말만 정리해요
+        조각마다 쓴 문장만 거의 그대로 잇고 겹친 말만 정리해요 · 결과는 아래 본문에 들어가요
         {noSentence.length > 0 && <span className="text-[#9A6400]"> · 문장 없는 조각 {noSentence.length}개는 빠져요</span>}
       </p>
     </div>
@@ -522,10 +532,31 @@ export function ComposeWorkspace({
           지금 글이 이미 {kept.toLocaleString()}{u}예요 · 더할 자리가 없어요
         </p>
       ))}
+      {mode === "join" && (
+        <div className="flex flex-col gap-2.5">
+          <p className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-bold">조각별 글</span>
+            <span className="text-[12px] text-mute">고른 조각 {picked.length}개 · 쓴 문장 {joinable.length}개</span>
+          </p>
+          {picked.length === 0 ? (
+            <p className="rounded-inner bg-bg px-4 py-5 text-center text-[13px] text-mute">왼쪽에서 조각을 고르면 조각마다 글 칸이 생겨요</p>
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {picked.map((p) => (
+                <PieceSentenceCard key={p.id} piece={p} value={sentOf(p.id)} saved={sents[p.id]?.content ?? ""} writing={writingIds.has(p.id)} aiOn={aiOn}
+                  count={`${measure(sentOf(p.id).trim(), unit).toLocaleString()}${u}`}
+                  onChange={(v) => setDrafts((cur) => ({ ...cur, [p.id]: v }))}
+                  onWrite={() => void writeSentence(p.id)}
+                  onSave={() => saveSentence(p.id, sentOf(p.id))} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {mode === "join" ? joinBtn : mainBtn}
       {veiled && (
         <div className="flex flex-col items-center gap-1 rounded-inner border border-dashed border-faint bg-bg px-4 py-7 text-center">
-          <span className="text-[14px] font-bold text-sub break-keep">조각 문장을 합치면 여기에 글이 들어가요</span>
+          <span className="text-[14px] font-bold text-sub break-keep">합치면 여기에 글이 들어가요</span>
           <span className="text-[12px] text-mute break-keep">원래 쓴 글은 저장된 버전으로 남아요</span>
         </div>
       )}
@@ -686,7 +717,7 @@ export function ComposeWorkspace({
             <div className="grid gap-3.5 md:gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
               <ComposePieces all={all} visible={visible} selected={selected} setSelected={setSelected} onWeight={setWeight} onMove={move} onDelete={removePiece}
                 chips={chips} source={src} setSource={setSource} period={period} setPeriod={setPeriod} collectHref={collectHref} loading={loaded === null}
-                below={mode === "join" ? (p) => <SentenceBox sentence={sents[p.id]} writing={writingIds.has(p.id)} aiOn={aiOn} onWrite={() => void writeSentence(p.id)} onSave={(c) => saveSentence(p.id, c)} /> : undefined} />
+                />
               {recordPane}
             </div>
             {bottom}
