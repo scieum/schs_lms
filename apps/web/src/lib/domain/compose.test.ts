@@ -112,3 +112,13 @@ describe("담임 탭 · 옛 주소", () => {
     expect(withQuery("/homeroom/compose", {})).toBe("/homeroom/compose");
   });
 });
+
+import { readPick } from "./compose";
+describe("readPick", () => {
+  it("쿠키 값을 칸으로 · 깨진 값은 null", () => {
+    expect(readPick("c-4%7C1%EB%B6%84%EB%B0%98%7Cs-5")).toEqual(["c-4", "1분반", "s-5"]);
+    expect(readPick("club-1|s-2")).toEqual(["club-1", "s-2"]);
+    expect(readPick("%E0%A4%A")).toBeNull();
+    expect(readPick(undefined)).toBeNull();
+  });
+});

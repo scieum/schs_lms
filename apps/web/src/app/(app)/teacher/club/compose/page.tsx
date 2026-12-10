@@ -1,6 +1,9 @@
+import { cookies } from "next/headers";
 import { PageBody, PageHeader } from "@/components/shell/app-shell";
 import { ButtonLink, Card } from "@/components/ui";
 import { schoolYear } from "@/lib/domain/curriculum";
+import { CLUB_PICK_COOKIE, readPick } from "@/lib/domain/compose";
+import { RememberPick } from "@/components/writing/remember-pick";
 import { libraryAreaOf } from "@/lib/domain/library";
 import { seoulNow } from "@/lib/domain/night";
 import { repo } from "@/lib/server/repo";
@@ -24,7 +27,10 @@ type Props = { searchParams: Promise<{ club?: string; student?: string; check?: 
 // 동아리 · 글 짓기 (Figma N52 (d) 598:16449): 세특과 같은 틀 · 조각 = 그 동아리 누가기록 + 관찰 메모. 주소는 id만 (C3).
 export default async function ClubComposePage({ searchParams }: Props) {
   const v = await requireCan("record.write");
-  const q = await searchParams;
+  const q0 = await searchParams;
+  // 주소에 동아리가 없으면 마지막에 보던 동아리 · 학생으로
+  const last = q0.club ? null : readPick((await cookies()).get(CLUB_PICK_COOKIE)?.value);
+  const q = last ? { ...q0, club: last[0], student: q0.student ?? (last[1] || undefined) } : q0;
   const myClubs = (await repo.listClubs(schoolYear())).filter((c) => c.advisorId === v.accountId);
   const club = myClubs.find((c) => c.id === q.club) ?? myClubs[0];
 
@@ -65,6 +71,8 @@ export default async function ClubComposePage({ searchParams }: Props) {
   const sel = data.selected;
 
   return (
+    <>
+    <RememberPick name={CLUB_PICK_COOKIE} value={`${club.id}|${sel.id}`} />
     <WorkspaceProvider key={club.id} scope={{ kind: "record", area: "동아리", clubId: club.id }}>
       <ComposePanels check={<ClassCheckPanel />} write={<ClassWritePanel hrefBase={base} word="동아리 글" />} library={<LibraryPanel />}>
         <LibrarySaveProvider area={libraryAreaOf("동아리")} studentId={sel.id} who={{ name: sel.name, studentNo: sel.studentNo }}>
@@ -87,5 +95,6 @@ export default async function ClubComposePage({ searchParams }: Props) {
         </LibrarySaveProvider>
       </ComposePanels>
     </WorkspaceProvider>
+    </>
   );
 }

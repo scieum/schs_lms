@@ -4,7 +4,7 @@ import { ButtonLink, Card } from "@/components/ui";
 import { neisBytes, neisMax } from "@/lib/domain/length";
 import { courseSections, latestByStudent, statusLabel, studentsInCourse } from "@/lib/domain/setuk";
 import { commonSiblings, schoolYear, type Course } from "@/lib/domain/curriculum";
-import { firstStudent, SETUK_PICK_COOKIE } from "@/lib/domain/compose";
+import { firstStudent, readPick, SETUK_PICK_COOKIE } from "@/lib/domain/compose";
 import { setukScope } from "@/lib/domain/common-activity";
 import { seoulNow } from "@/lib/domain/night";
 import { similarPairs } from "@/lib/domain/similar";
@@ -39,7 +39,7 @@ export default async function SetukComposePage({ searchParams }: Props) {
   const q0 = await searchParams;
   // 주소에 과목이 없으면 마지막에 보던 과목 · 분반 · 학생으로 (다른 화면 갔다 와도 그 자리)
   const raw = q0.course ? undefined : (await cookies()).get(SETUK_PICK_COOKIE)?.value;
-  const last = raw ? (() => { try { return decodeURIComponent(raw).split("|"); } catch { return null; } })() : null;
+  const last = readPick(raw);
   const q = last ? { ...q0, course: last[0], section: last[1] || undefined, student: q0.student ?? (last[2] || undefined) } : q0;
   const [mine, offered, rosters] = await Promise.all([repo.listTeacherCourses(v.accountId), repo.listCourses(schoolYear(), { joint: true }), repo.listCourseRosters(v.accountId)]);
   const myCourses = offered.filter((c) => mine.some((a) => a.courseId === c.id));

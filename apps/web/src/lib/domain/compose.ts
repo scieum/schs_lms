@@ -176,3 +176,10 @@ export function withQuery(path: string, q: Record<string, string | string[] | un
 
 /** 글 짓기에서 마지막으로 본 과목 · 분반 · 학생 (id만, C3) — 주소에 과목이 없으면 이 자리로 (서버 · 브라우저 같이 쓰므로 client 파일 밖에 둔다) */
 export const SETUK_PICK_COOKIE = "schs-setuk-pick";
+/** 동아리 글 짓기에서 마지막으로 본 동아리 · 학생 (id만) */
+export const CLUB_PICK_COOKIE = "schs-club-pick";
+/** 기억해 둔 자리 쿠키 값 "a|b|c" → 칸들 (깨진 값이면 null) */
+export function readPick(raw: string | undefined): string[] | null {
+  if (!raw) return null;
+  try { return decodeURIComponent(raw).split("|"); } catch { return null; }
+}
