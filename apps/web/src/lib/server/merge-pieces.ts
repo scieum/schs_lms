@@ -29,14 +29,14 @@ export function logPieces(logs: { id: string; date: string; content: string; aut
 }
 
 export function memoPieces(memos: RecordMemo[], me?: string): MergePiece[] {
-  const seen = new Set<string>();
-  return [...memos]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .filter((m) => {
-      const k = m.content.trim();
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    })
-    .map((m) => ({ id: `memo-${m.id}`, source: isProgramScope(m.scope) ? "특색 활동" : isAssessScope(m.scope) ? "수행평가" : isLessonScope(m.scope) ? "차시" : isCommonScope(m.scope) ? "공통 활동" : isFileScope(m.scope) ? "자료 요약" : isLibraryScope(m.scope) ? "보관함" : "메모", date: m.date ?? m.createdAt.slice(0, 10), text: m.content, ...(me && m.authorId === me ? { mine: true } : {}) }));
+  // 같은 글은 새 것 하나만 보인다. 가린 사본 id 는 same 에 모아 지울 때 같이 지운다 (2026-12-31 "조각이 안 지워져요")
+  const first = new Map<string, MergePiece>();
+  for (const m of [...memos].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const k = m.content.trim();
+    if (!k) continue;
+    const shown = first.get(k);
+    if (shown) { (shown.same ??= []).push(m.id); continue; }
+    first.set(k, { id: `memo-${m.id}`, source: isProgramScope(m.scope) ? "특색 활동" : isAssessScope(m.scope) ? "수행평가" : isLessonScope(m.scope) ? "차시" : isCommonScope(m.scope) ? "공통 활동" : isFileScope(m.scope) ? "자료 요약" : isLibraryScope(m.scope) ? "보관함" : "메모", date: m.date ?? m.createdAt.slice(0, 10), text: m.content, ...(me && m.authorId === me ? { mine: true } : {}) });
+  }
+  return [...first.values()];
 }

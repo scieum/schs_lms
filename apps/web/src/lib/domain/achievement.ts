@@ -9,9 +9,9 @@ export const ALL_LEVELS: Level[] = ["A", "B", "C", "D", "E", "상", "중", "하"
 export type LevelInfo = { level: Level; name: string; tone: string; example: string };
 
 const FIVE: LevelInfo[] = [
-  { level: "A", name: "매우 우수", tone: "깊이 이해하고 스스로 넓혀 감 · 주도적으로", example: "원리를 스스로 확장해 설명함 · 주도적으로 탐구를 이끎" },
-  { level: "B", name: "우수", tone: "정확히 이해하고 성실하게 해냄", example: "정확하게 설명함 · 꼼꼼히 정리함" },
-  { level: "C", name: "보통", tone: "기본 개념을 이해하고 과제를 수행함", example: "기본 개념을 이해하고 실험을 수행함" },
+  { level: "A", name: "매우 우수", tone: "원리를 스스로 넓혀 설명함 · 주도적으로", example: "원리를 스스로 확장해 설명함 · 주도적으로 탐구를 이끎" },
+  { level: "B", name: "우수", tone: "개념을 정확히 설명하고 성실하게 해냄", example: "정확하게 설명함 · 꼼꼼히 정리함" },
+  { level: "C", name: "보통", tone: "기본 개념을 익혀 과제를 수행함", example: "기본 개념을 익혀 실험을 수행함" },
   { level: "D", name: "미흡", tone: "기본 개념을 익히려 꾸준히 노력함(노력·참여 중심)", example: "모둠 활동에 참여하며 개념을 익혀 감" },
   { level: "E", name: "매우 미흡", tone: "활동에 참여하며 기초를 다져 감(참여 사실 중심)", example: "실험 과정에 참여하며 기초를 다짐" },
 ];
@@ -46,7 +46,7 @@ export function toneLine(level: Level): string {
   return levelInfo(level).tone;
 }
 
-/** 화면 안내 줄: "B · ‘정확히 이해하고 성실하게 해냄’ 쪽 말투로 써요 · 예: 정확하게 설명함 · 꼼꼼히 정리함" */
+/** 화면 안내 줄: "B · ‘개념을 정확히 설명하고 성실하게 해냄’ 쪽 말투로 써요 · 예: 정확하게 설명함 · 꼼꼼히 정리함" */
 export function guideLine(level: Level | null): string {
   if (!level) return "안 고르면 사실 그대로 써요 · 메모에 없는 높은 평가는 하지 않아요";
   const i = levelInfo(level);
@@ -56,7 +56,9 @@ export function guideLine(level: Level | null): string {
 /** merge-record 시스템 프롬프트 끝에 붙는 한 줄 (학생 정보 없이 말투만) */
 export function levelPrompt(level: Level | null | undefined): string {
   if (!level) return "";
-  return `\n성취수준 말투: ${toneLine(level)} · 수준 글자(A~E/상중하)를 쓰지 않는다 · 조각에 없는 성과·수상·결과를 만들지 않는다 · 부정적인 말을 쓰지 않는다`;
+  // A · B(3단계 상 = A 말투) 학생은 '이해함.' 금지, 아래 수준도 되도록 쓰지 않는다 (2026-12-31 사용자)
+  const ban = ["A", "B", "상"].includes(level) ? "'이해함.'으로 끝나는 문장은 절대 쓰지 않는다(설명함 · 적용함처럼 드러난 행동으로)" : "'이해함.'은 되도록 쓰지 않는다";
+  return `\n성취수준 말투: ${toneLine(level)} · ${ban} · 수준 글자(A~E/상중하)를 쓰지 않는다 · 조각에 없는 성과·수상·결과를 만들지 않는다 · 부정적인 말을 쓰지 않는다`;
 }
 
 /** 정한 학생 수 */

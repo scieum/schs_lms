@@ -107,7 +107,7 @@ export function CollectBoard({ target, students, recent, composeHref, today, wit
     const m = /^(memo|log)-(.+)$/.exec(p.id);
     if (!m || busy || !window.confirm("이 조각을 지울까요?")) return;
     start(async () => {
-      const res = await deleteMyPieces(m[1] === "memo" ? { memoIds: [m[2]] } : { logIds: [m[2]] }).catch(() => ({ ok: false as const, error: "지우지 못했어요" }));
+      const res = await deleteMyPieces(m[1] === "memo" ? { memoIds: [m[2], ...(p.same ?? [])] } : { logIds: [m[2]] }).catch(() => ({ ok: false as const, error: "지우지 못했어요" }));
       setMsg(res.ok ? { ok: true, text: "조각을 지웠어요" } : { ok: false, text: res.error });
       if (res.ok) router.refresh();
     });

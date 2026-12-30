@@ -5,7 +5,7 @@ import { activityTag, stripActivity } from "./activity-name";
 /** pieces: 학생별 조각 창(N77)에 보일 조각 — count 와 같은 목록 (세특 = memoPieces, 동아리 · 담임 = logPieces) */
 export type CollectStudent = { id: string; no: string; name: string; count: number; pieces?: StudentPiece[] };
 /** id: "memo-<기록 id>" | "log-<기록 id>" (지우기에 쓴다) · mine: 지금 선생님이 쓴 조각 */
-export type StudentPiece = { id: string; source: string; date: string | null; text: string; mine?: boolean };
+export type StudentPiece = { id: string; source: string; date: string | null; text: string; mine?: boolean; same?: string[] };
 /** ids: 그 줄에 묶인 기록 id (지우기에 쓴다) · students: 그 줄의 학생 id (이름을 누르면 조각 창 — N84) */
 export type RecentPiece = { key: string; date: string; activity: string; text: string; who: string; n: number; ids: string[]; students: string[] };
 

@@ -187,7 +187,7 @@ export function ComposeWorkspace({
   const removePiece = async (p: ComposePiece) => {
     if (!window.confirm("이 조각을 지울까요? 이 학생 조각 칸 · 글 짓기에서 빠져요")) return;
     const id = p.id.replace(/^(memo|log)-/, "");
-    const res = await deleteMyPieces(p.id.startsWith("log-") ? { logIds: [id] } : { memoIds: [id] }).catch(() => ({ ok: false as const, error: "지우지 못했어요" }));
+    const res = await deleteMyPieces(p.id.startsWith("log-") ? { logIds: [id] } : { memoIds: [id, ...(p.same ?? [])] }).catch(() => ({ ok: false as const, error: "지우지 못했어요" }));
     if (!res.ok) { window.alert(res.error); return; }
     setLoaded((cur) => (cur ?? []).filter((x) => x.id !== p.id));
   };

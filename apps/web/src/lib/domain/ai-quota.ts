@@ -5,10 +5,11 @@
 export const AI_DAILY_LIMIT = 100;
 export type AiProvider = "claude" | "openai";
 export type AiChoice = "opus" | "sonnet" | "sol";
-export const AI_CHOICES: { id: AiChoice; provider: AiProvider; name: string; note: string }[] = [
-  { id: "opus", provider: "claude", name: "Claude Opus 5.5", note: "생기부 글 기본" },
-  { id: "sonnet", provider: "claude", name: "Claude Sonnet 5.5", note: "더 빨라요" },
-  { id: "sol", provider: "openai", name: "ChatGPT Sol 6.2", note: "OpenAI" },
+/** short = 회사별로 묶은 메뉴 안 이름 (Figma N97b · c) */
+export const AI_CHOICES: { id: AiChoice; provider: AiProvider; name: string; short: string; note: string }[] = [
+  { id: "opus", provider: "claude", name: "Claude Opus 5.5", short: "Opus 5.5", note: "생기부 글 기본 · 가장 꼼꼼해요" },
+  { id: "sonnet", provider: "claude", name: "Claude Sonnet 5.5", short: "Sonnet 5.5", note: "더 빨라요" },
+  { id: "sol", provider: "openai", name: "ChatGPT Sol 6.2", short: "Sol 6.2", note: "OpenAI" },
 ];
 export const DEFAULT_AI_CHOICE: AiChoice = "opus";
 export const isAiChoice = (v: unknown): v is AiChoice => AI_CHOICES.some((c) => c.id === v);

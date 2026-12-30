@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { cx } from "@/components/ui";
 import { AI_CHOICES, type AiChoice, type AiProvider } from "@/lib/domain/ai-quota";
 import { getAiModelAction, setAiModelAction, type AiModelState } from "@/app/(app)/me/ai-actions";
@@ -34,20 +34,57 @@ function useAiModel(initial?: AiModelState) {
   return { state, pick, pending, error };
 }
 
-/** 글 짓기 도구 줄: [로고 모델 이름 ▾] — 누르면 기기 기본 목록이 열린다 */
+/** 글 짓기 도구 줄: [로고 모델 이름 ▾] → 회사별로 묶은 메뉴 (Figma N97b · c, 2026-12-31 기본 목록 대신) */
 export function ModelPick() {
   const { state, pick, pending, error } = useAiModel();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // 밖을 누르거나 Esc 면 닫는다
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    box.current?.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus();
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
   if (!state) return null;
   const c = choiceOf(state.model);
   return (
-    <label className="relative flex shrink-0 items-center gap-2 self-start rounded-control border border-hair bg-bg py-1.5 pl-2.5 pr-8 text-[13px] font-bold" title={error || "AI 모델"}>
-      <Image src={LOGO[c.provider]} alt="" width={18} height={18} className="rounded-[4px]" />
-      <span className="whitespace-nowrap">{c.name}</span>
-      <select aria-label="AI 모델" value={state.model} disabled={pending} onChange={(e) => pick(e.target.value as AiChoice)} className="absolute inset-0 cursor-pointer opacity-0">
-        {AI_CHOICES.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.note}</option>)}
-      </select>
-      <svg aria-hidden viewBox="0 0 24 24" width={16} height={16} className="pointer-events-none absolute right-2 text-sub" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-    </label>
+    <div ref={box} className="relative shrink-0 self-start">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`AI 모델: ${c.name}`} title={error || "AI 모델"} disabled={pending} onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 rounded-control border border-hair bg-bg py-1.5 pl-2.5 pr-2 text-[13px] font-bold hover:bg-soft">
+        <Image src={LOGO[c.provider]} alt="" width={18} height={18} className="rounded-[4px]" />
+        <span className="whitespace-nowrap">{c.name}</span>
+        <svg aria-hidden viewBox="0 0 24 24" width={16} height={16} className={cx("text-sub transition-transform", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div role="menu" aria-label="AI 모델" className="absolute left-0 top-full z-30 mt-1 w-[300px] max-w-[calc(100vw-32px)] rounded-card border border-line bg-[#fff] p-1.5 shadow-[0_8px_24px_rgba(28,32,51,0.10)]">
+          {(["claude", "openai"] as const).map((prov, gi) => (
+            <div key={prov} className={gi ? "mt-1 border-t border-soft pt-1" : ""}>
+              <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium text-mute">{prov === "claude" ? "Claude" : "ChatGPT"}</div>
+              {AI_CHOICES.filter((o) => o.provider === prov).map((o) => {
+                const on = o.id === state.model;
+                return (
+                  <button key={o.id} type="button" role="menuitemradio" aria-checked={on} onClick={() => { pick(o.id); setOpen(false); }}
+                    className={cx("flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-key", on ? "bg-key-soft" : "hover:bg-bg")}>
+                    <Image src={LOGO[o.provider]} alt="" width={24} height={24} className="shrink-0 rounded-[6px]" />
+                    <span className="min-w-0 flex-1">
+                      <span className={cx("block text-[14px] font-bold", on ? "text-key-strong" : "text-ink")}>{o.short}</span>
+                      <span className="block text-[12px] text-mute">{o.note}</span>
+                    </span>
+                    {on && <svg aria-hidden viewBox="0 0 24 24" width={18} height={18} className="shrink-0 text-key" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          <p className="mt-1 border-t border-soft px-2.5 pb-1 pt-2 text-[12px] text-mute">오늘 AI {state.used} / {state.limit}회 · 내 정보에서도 바꿀 수 있어요</p>
+        </div>
+      )}
+    </div>
   );
 }
 
