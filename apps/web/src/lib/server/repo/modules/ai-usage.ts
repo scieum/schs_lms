@@ -42,7 +42,8 @@ export const supabaseAiUsage: AiUsageRepo = {
   async takeAiUse(id, day, limit, delta) {
     if (!isUuid(id)) return 0;
     const res = await db().rpc("ai_take", { p_account: id, p_day: day, p_limit: limit, p_delta: delta });
-    if (missing(res.error)) return 0; // shortcut: 0044 전 DB는 한도 없이 돈다 — 관리 현황 "DB 업데이트 확인"이 알려 준다
+    // shortcut: 0044 전 DB는 한도 없이 돈다 — 관리 현황 "DB 업데이트 확인"이 알려 주고, 서버 기록에도 남긴다
+    if (missing(res.error)) { console.warn("[ai_take] DB 업데이트 0044 전이라 AI 횟수를 세지 않아요:", res.error?.message); return 0; }
     return check(res) as number | null;
   },
   async getAiUse(id, day) {
