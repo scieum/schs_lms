@@ -8,6 +8,13 @@
 - 작업별 기본 모델:
   - 서류 읽기·쪽 나누기·영랑이 사용법 문의처럼 빠르고 싼 작업: **Claude Haiku 5.5** (`claude-haiku-5-5`)
   - 생기부 초안·검토 도우미·문항·안내문 작성: **Claude Sonnet 5.5** (`claude-sonnet-5-5`)
+- **(2026-12-31 바뀜, Figma N97) 모델은 셋만: Claude Opus 5.5 · Claude Sonnet 5.5 · ChatGPT GPT-6.2 Sol.** Haiku 는 더 쓰지 않는다.
+  - 관리자가 서버 환경변수에 학교 키 둘을 넣는다: `ANTHROPIC_API_KEY` · `OPENAI_API_KEY`(ChatGPT, 모델 이름은 `OPENAI_MODEL`, 기본 `gpt-6.2-sol`). 하나만 넣어도 된다.
+  - 선생님은 내 정보 › AI 모델 또는 글 짓기 도구 줄의 모델 칩에서 고른다(계정마다 저장, 기본 Opus 5.5). Opus 를 고르면 생기부 글(record)만 Opus, 나머지 작업은 Sonnet. Sol 을 고르면 모든 작업이 Sol.
+  - 고른 쪽이 한도·장애·잔액 문제로 막히면 다른 회사 모델로 한 번 넘어간다 (`lib/domain/ai-quota.ts` aiPlan).
+  - 1인당 하루 100회(한국 날짜, `AI_DAILY_LIMIT`). AI 를 한 번 부를 때마다 1회, 실패하면 돌려준다. 다 쓰면 "오늘 AI를 100번 다 썼어요" 안내.
+  - ChatGPT 로 보낼 때도 같은 규칙(가명ID만, 확인 후 반영)을 따른다. PDF·이미지는 Responses API 입력으로 바꿔 보낸다(`lib/server/ai/openai.ts`).
+  - 개인 Claude·ChatGPT 계정(구독) 연결과 화면 아래 사용량 그래프는 2026-12-31 사용자가 보류했다 — 웹앱은 서버가 선생님 PC 로그인에 닿을 수 없어 교점처럼 PC 도우미가 필요하다.
 - 결과 형식은 tool use(JSON 스키마)로 고정한다. 영랑이가 참고할 "사용 안내서"는 프롬프트 캐싱으로 매번 다시 보내지 않는다.
 
 ## 0-1. 영랑이 — 오른쪽 아래 AI 도우미

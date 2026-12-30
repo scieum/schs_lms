@@ -11,15 +11,18 @@ import { repo } from "@/lib/server/repo";
 import { arrangeMenus, navFor, plainGroups } from "@/components/shell/nav";
 import { MenuSettings, ProfilePhoto } from "./settings";
 import { CareerForm, PasswordForm } from "./forms";
+import { AiModelCard } from "@/components/writing/model-pick";
+import { getAiModelAction } from "./ai-actions";
 
 export const metadata = { title: "내 정보 · 속초고 쌤기부" };
 
-/** 내 정보 · 설정 (Figma N14, 학생·교사 공통): 프로필 사진, 이름·역할, 희망 진로(학생), 메뉴 보이기 · 순서, 비밀번호, 로그아웃 */
+/** 내 정보 · 설정 (Figma N14, 학생·교사 공통): 프로필 사진, 이름·역할, AI 모델(교사, N97), 희망 진로(학생), 메뉴 보이기 · 순서, 비밀번호, 로그아웃 */
 export default async function MePage() {
   const v = await requireViewer();
   const name = v.kind === "student" ? v.student.name : `${v.teacher.name} 선생님`;
   const prefs = await repo.getPrefs(v.accountId).catch(() => EMPTY_PREFS);
   const base = withoutLocked(navFor(v));
+  const ai = v.kind === "teacher" && aiEnabled() ? await getAiModelAction() : null;
 
   return (
     <>
@@ -43,6 +46,8 @@ export default async function MePage() {
                 )}
               </div>
             </Card>
+            {/* AI 모델 (Figma N97): Claude Opus 5.5 · Sonnet 5.5 · ChatGPT Sol 6.2 + 오늘 n/100 */}
+            {ai && <AiModelCard initial={ai} />}
             {v.kind === "student" && (
               <Card title="희망 진로">
                 <p className="mb-3 text-[13px] text-sub">추천 활동이 이 진로를 기준으로 바뀌어요</p>

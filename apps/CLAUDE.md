@@ -6,14 +6,14 @@
 - `apps/web`: Next.js 16 + React 19 + Tailwind v4 + Supabase. 바뀐 API가 많으니 코드 전에 `apps/web/AGENTS.md`와 `node_modules/next/dist/docs/`를 본다.
   - 미들웨어는 `src/proxy.ts`, `cookies()`·`searchParams`는 비동기.
 - 디자인: docs/design-system.md (속초 인디고, D2 벤토 그리드, 글은 짧게, 모서리 낮게).
-- AI: docs/ai-features.md (Claude, 영랑이).
+- AI: docs/ai-features.md (Claude · ChatGPT 학교 키, 모델은 Opus 5.5 · Sonnet 5.5 · Sol 6.2만, 1인당 하루 100회, 영랑이).
 
 ## 구조
 - `apps/neis-bookmarklet/` — 나이스 입력 버튼(북마클릿). 크롬 확장은 2026-10-19 없앴다. 앱 `/teacher/neis`에서 복사한 확정 세특·창체·행발을 열린 나이스 화면에 한 번에 채운다(나이스 eXbuilder6 그리드에 바로 넣기 → 화면 칸 순서). 저장은 교사가 직접. 고친 뒤 `apps/web`에서 `npm run pack:neis`로 `src/lib/neis-bookmarklet.ts`를 다시 만든다. README 참고.
 - `src/lib/domain/` — 순수 규칙(권한·비밀번호·잠금·명단 검사). 테스트는 여기에 둔다.
 - `src/lib/server/` — 서버 전용(세션, env, 엑셀, repo). `server-only`.
 - `src/lib/server/repo/` — Supabase 키가 없으면 데모(메모리) repo를 쓴다. 기능별 모듈은 `repo/modules/*.ts`(인터페이스 + 데모 + Supabase 구현), `index.ts`가 합친다.
-- `src/lib/server/ai/` — Claude 호출은 `claude.ts`(aiJson) 하나로. 생기부 문장 프롬프트는 `record-prompts.ts`(속초고 세특 프롬프트 노션), 문체 검사는 `lib/domain/neis-style.ts`.
+- `src/lib/server/ai/` — AI 호출은 `claude.ts`(aiJson · aiChat) 하나로 (ChatGPT 는 그 안에서 `openai.ts`). 생기부 문장 프롬프트는 `record-prompts.ts`(속초고 세특 프롬프트 노션), 문체 검사는 `lib/domain/neis-style.ts`.
 - `supabase/migrations/` — 스키마. 모든 테이블 RLS 켜고 정책 없음. 서버가 service role로만 접근.
 
 ## 작업 순서 (2026-10-17 사용자 지시)
@@ -34,7 +34,7 @@
 
 ## Supabase 연결 (처음 한 번)
 1. Supabase 새 프로젝트: 지역 Seoul(ap-northeast-2).
-2. SQL Editor에 `apps/web/supabase/migrations/` 의 0001 ~ 0043 을 번호 순서대로 붙여 실행. 어디까지 넣었는지는 관리 현황 "DB 업데이트 확인"에서 본다(새 SQL 을 만들면 `src/lib/server/db-status.ts` 에 한 줄 더함). (0002 = service_role 권한. "새 테이블 자동 공개"를 꺼 두었으므로 필요)
+2. SQL Editor에 `apps/web/supabase/migrations/` 의 0001 ~ 0044 를 번호 순서대로 붙여 실행. 어디까지 넣었는지는 관리 현황 "DB 업데이트 확인"에서 본다(새 SQL 을 만들면 `src/lib/server/db-status.ts` 에 한 줄 더함). (0002 = service_role 권한. "새 테이블 자동 공개"를 꺼 두었으므로 필요)
 3. `apps/web/.env.example` → `.env.local` 로 복사해 채운다 (URL, service role 키, SESSION_SECRET, INITIAL_AUTH_CODE). Vercel 크론(노션 동기화 · 자료 보존 파기 `/api/cron/retention`)은 `CRON_SECRET` 이 있어야 돈다.
 4. 첫 관리자: `/signup` (교사 가입, 학교 인증코드 필요)에서 **맨 처음 가입한 교사가 관리자**가 된다. 또는 `npm run seed:admin -- <관리자 이름>`.
 5. `npm run build && npm start` — 화면 위 "데모 모드" 띠가 사라지면 연결된 것.

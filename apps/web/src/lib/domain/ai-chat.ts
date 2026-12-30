@@ -8,7 +8,8 @@ export const isMentionKind = (v: unknown): v is MentionKind => (MENTION_KINDS as
 export type Mention = { kind: MentionKind; id: string; label: string; sub?: string };
 
 /** 모델 고르기 (입력칸 ▾): 자동 = 학생을 붙이면 생기부용, 아니면 보통 */
-export const CHAT_MODELS = { 자동: "학생을 붙이면 Opus 5.5, 아니면 Sonnet", 빠르게: "Haiku — 짧고 가벼운 일", 보통: "Sonnet — 업무 글 · 정리", 생기부: "Opus 5.5 — 생기부 글" } as const;
+// 실제 모델은 내 정보 › AI 모델에서 고른 것 (Opus 5.5 · Sonnet 5.5 · ChatGPT Sol 6.2, 2026-12-31)
+export const CHAT_MODELS = { 자동: "학생을 붙이면 생기부, 아니면 보통", 빠르게: "짧고 가벼운 일", 보통: "업무 글 · 정리", 생기부: "생기부 글 — 내 정보에서 고른 모델" } as const;
 export type ChatModelChoice = keyof typeof CHAT_MODELS;
 export const isChatModel = (v: unknown): v is ChatModelChoice => Object.prototype.hasOwnProperty.call(CHAT_MODELS, String(v));
 

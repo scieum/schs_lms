@@ -22,6 +22,7 @@ import { ComposePieces, type ComposePiece } from "./compose-pieces";
 import { TargetPicker, TolPicker } from "./gate-pickers";
 import { GateProgress } from "./gate-progress";
 import { useAiGate, type MergeOpts } from "./use-ai-gate";
+import { ModelPick } from "./model-pick";
 import { StyleLine, useMyStyle } from "./style-line";
 import { styleAreaOf } from "@/lib/domain/writing-style";
 import { ReviseBox } from "./revise-box";
@@ -595,7 +596,13 @@ export function ComposeWorkspace({
           <span className="inline-flex h-6 items-center self-start whitespace-nowrap rounded-chip bg-key-soft px-2 text-[12px] font-bold tabular-nums text-key-strong md:self-auto">{pieceBand} 안에 맞춰요</span>
         </div>
       )}
-      {aiOn && <StyleLine area={styleArea} s={my} />}
+      {/* AI 모델 고르기 (Figma N97b · c) + 내 스타일 */}
+      {aiOn && (
+        <div className="flex flex-col gap-2 md:flex-row">
+          <ModelPick />
+          <div className="min-w-0 flex-1"><StyleLine area={styleArea} s={my} /></div>
+        </div>
+      )}
       {mode === "append" && (room ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium text-sub break-keep">
           <span>지금 글 <b className="tabular-nums text-ink">{kept.toLocaleString()}{u}</b> 그대로 + 고른 조각으로 약 <b className="tabular-nums text-ink">{room.target.toLocaleString()}{u}</b> 더 써요</span>

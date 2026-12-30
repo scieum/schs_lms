@@ -23,7 +23,6 @@ const SYSTEM = `너는 속초고등학교 교사를 돕는 AI 작업 도우미�
 - 답은 바로 쓸 수 있게: 필요한 만큼만 짧게, 목록이 낫으면 목록으로.`;
 
 const PICK = { 빠르게: "fast", 보통: "write", 생기부: "record" } as const;
-const LABEL = { fast: "Haiku", write: "Sonnet", record: "Opus 5.5" } as const;
 
 export async function askAi(input: { messages: ChatTurn[]; mentions: Mention[]; model?: ChatModelChoice }): Promise<AskResult> {
   const v = await requireCan("record.write");
@@ -43,5 +42,5 @@ export async function askAi(input: { messages: ChatTurn[]; mentions: Mention[]; 
   const r = await aiChat({ system: SYSTEM, messages: safe, model, maxTokens: 3000 });
   await repo.audit(v.accountId, "ai.chat", `${model} · 맥락 ${ctx.used.length ? ctx.used.map((u) => u.split(" ")[0]).join(",") : "없음"}`);
   if (!r.ok) return r;
-  return { ok: true, text: r.data, aliases: ctx.aliases, used: ctx.used, model: LABEL[model] };
+  return { ok: true, text: r.data, aliases: ctx.aliases, used: ctx.used, model: r.model ?? "" };
 }
