@@ -1,5 +1,5 @@
 -- AI 모델 고르기 · 하루 사용량 (Figma N97, 2026-12-31). 0043 다음에 실행.
--- 학교 키(Claude · ChatGPT)는 1인당 하루 100회(앱이 한도를 넘김). 하루 = 한국 날짜.
+-- 학교 키(Claude · ChatGPT)는 1인당 하루 한도(앱의 AI_DAILY_LIMIT, 지금 300회). 하루 = 한국 날짜.
 create table if not exists ai_usage (
   account_id uuid not null references accounts(id) on delete cascade,
   day date not null,

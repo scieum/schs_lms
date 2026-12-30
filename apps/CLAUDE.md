@@ -6,7 +6,7 @@
 - `apps/web`: Next.js 16 + React 19 + Tailwind v4 + Supabase. 바뀐 API가 많으니 코드 전에 `apps/web/AGENTS.md`와 `node_modules/next/dist/docs/`를 본다.
   - 미들웨어는 `src/proxy.ts`, `cookies()`·`searchParams`는 비동기.
 - 디자인: docs/design-system.md (속초 인디고, D2 벤토 그리드, 글은 짧게, 모서리 낮게).
-- AI: docs/ai-features.md (Claude · ChatGPT 학교 키, 모델은 Opus 5.5 · Sonnet 5.5 · Sol 6.2만, 1인당 하루 100회, 영랑이).
+- AI: docs/ai-features.md (Claude · ChatGPT 학교 키, 모델은 Opus 5.5 · Sonnet 5.5 · Sol 6.2만, 1인당 하루 300회, 영랑이).
 
 ## 구조
 - `apps/neis-bookmarklet/` — 나이스 입력 버튼(북마클릿). 크롬 확장은 2026-10-19 없앴다. 앱 `/teacher/neis`에서 복사한 확정 세특·창체·행발을 열린 나이스 화면에 한 번에 채운다(나이스 eXbuilder6 그리드에 바로 넣기 → 화면 칸 순서). 저장은 교사가 직접. 고친 뒤 `apps/web`에서 `npm run pack:neis`로 `src/lib/neis-bookmarklet.ts`를 다시 만든다. README 참고.

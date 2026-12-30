@@ -13,7 +13,7 @@ import { OPENAI_MODEL, openaiCall } from "./openai";
 // - 키가 없으면 꺼진다 → 화면은 "직접 입력"으로 이어간다.
 // - (2026-12-31, Figma N97) 관리자가 등록한 학교 키 둘(ANTHROPIC_API_KEY · OPENAI_API_KEY) 중 선생님이 고른 모델로 부른다.
 //   쓸 수 있는 모델은 Opus 5.5 · Sonnet 5.5 · GPT-6.2 Sol 뿐 (aiPlan). 고른 쪽이 한도·장애로 막히면 다른 회사로 넘어간다.
-//   1인당 하루 100회(AI_DAILY_LIMIT) — 부르기 전에 1을 빼고, 끝내 실패하면 돌려준다.
+//   1인당 하루 300회(AI_DAILY_LIMIT) — 부르기 전에 1을 빼고, 끝내 실패하면 돌려준다.
 
 /** 작업 무게 (2026-10-22): fast = 열 맞추기·요약 같은 가벼운 작업, write = 서류 읽기·업무 글, record = 생기부 글 쓰기 · 고쳐 쓰기.
  * 2026-12-31 부터 Haiku 는 쓰지 않는다 — fast · write 는 Sonnet, record 는 고른 모델(Opus 또는 Sonnet) */

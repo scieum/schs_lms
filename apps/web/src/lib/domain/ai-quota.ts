@@ -1,8 +1,8 @@
 // AI 모델 고르기 · 하루 사용량 (Figma N97, 2026-12-31).
 // 관리자가 등록한 학교 키(Claude · ChatGPT)만 쓴다. 쓸 수 있는 모델은 Opus 5.5 · Sonnet 5.5 · Sol 6.2 셋뿐.
-// 1인당 하루 100회, 하루는 한국 시간 자정에 바뀐다.
+// 1인당 하루 300회(2026-12-31 100 → 300), 하루는 한국 시간 자정에 바뀐다.
 
-export const AI_DAILY_LIMIT = 100;
+export const AI_DAILY_LIMIT = 300;
 export type AiProvider = "claude" | "openai";
 export type AiChoice = "opus" | "sonnet" | "sol";
 /** short = 회사별로 묶은 메뉴 안 이름 (Figma N97b · c) */

@@ -88,7 +88,7 @@ export function ModelPick() {
   );
 }
 
-/** 내 정보 › AI 모델 카드: 세 모델 고르기 + 오늘 n / 100회 */
+/** 내 정보 › AI 모델 카드: 세 모델 고르기 + 오늘 n / 300회 */
 export function AiModelCard({ initial }: { initial: AiModelState }) {
   const { state, pick, pending, error } = useAiModel(initial);
   const s = state ?? initial;
