@@ -7,7 +7,8 @@ import { classWriteRecord } from "../write/actions";
 // 반 전체 글 쓰기 (Figma N42 ①): 학생 한 명 = 요청 하나.
 // 서버 액션은 화면에서 한 번에 하나씩만 보내지므로(Next.js 순서 보내기), 3명 동시 쓰기는 이 라우트로 부른다.
 // 권한 확인 · 쓰기 · 저장은 classWriteSetuk / classWriteRecord 가 한다. 학생 한 명 Sonnet 쓰기 ~10~25초 → 60초까지.
-export const maxDuration = 60;
+// 2026-12-31: 생기부 글은 Opus 5.5(생각 켜짐)라 긴 글 합치기·쓰기가 60초를 넘겨 끊겼다 → 300초 (Vercel 플루이드 최대)
+export const maxDuration = 300;
 
 const json = (o: WriteOutcome, status = 200) => Response.json(o, { status, headers: { "Cache-Control": "no-store" } });
 

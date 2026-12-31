@@ -20,7 +20,8 @@ import { recordComposeData } from "@/app/(app)/teacher/write/compose-data";
 
 export const metadata = { title: "동아리 글 짓기 · 속초고 쌤기부" };
 /** 반 전체 글 쓰기 (N42) */
-export const maxDuration = 60;
+// 2026-12-31: 생기부 글은 Opus 5.5(생각 켜짐)라 긴 글 합치기·쓰기가 60초를 넘겨 끊겼다 → 300초 (Vercel 플루이드 최대)
+export const maxDuration = 300;
 
 type Props = { searchParams: Promise<{ club?: string; student?: string; check?: string; mode?: string }> };
 
