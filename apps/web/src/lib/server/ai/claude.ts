@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { AI_DAILY_LIMIT, aiPlan, DEFAULT_AI_CHOICE, seoulDay, type AiChoice } from "@/lib/domain/ai-quota";
+import { AI_DAILY_LIMIT, aiPlan, DEFAULT_AI_CHOICE, isMonthlyOut, seoulDay, seoulMonth, type AiChoice, type AiProvider } from "@/lib/domain/ai-quota";
 import { repo } from "../repo";
 import { readSession } from "../session";
 import { OPENAI_MODEL, openaiCall } from "./openai";
@@ -47,15 +47,18 @@ const OFF = "AI가 꺼져 있어요 (AI 키 없음). 직접 입력해 주세요"
 const OVER = `오늘 AI를 ${AI_DAILY_LIMIT}번 다 썼어요. 자정에 다시 쓸 수 있어요`;
 
 type Step = { provider: "claude"; apiKey: string; model: "opus" | "sonnet" } | { provider: "openai"; apiKey: string; model: "sol" };
-/** 한 번 부른 결과. retry = 다른 회사로 넘어가도 되는 실패(한도·장애·키 문제) */
-type Try<T> = { ok: true; data: T } | { ok: false; error: string; retry: boolean };
+/** 한 번 부른 결과. retry = 다른 회사로 넘어가도 되는 실패(한도·장애·키 문제) · out = 그 회사 키가 이번 달 사용량을 다 씀 */
+type Try<T> = { ok: true; data: T } | { ok: false; error: string; retry: boolean; out?: boolean };
 
 /** 고른 모델 순서대로, 키가 있는 것만. 하루 한도를 세고 차례로 부른다 */
 async function run<T>(tier: AiModel, call: (s: Step) => Promise<Try<T>>): Promise<AiResult<T>> {
   let accountId: string | null = null;
   try { accountId = await readSession(); } catch { /* 요청 밖(크론)에서는 세지 않음 */ }
   const choice: AiChoice = accountId ? await repo.getAiModel(accountId).catch(() => DEFAULT_AI_CHOICE) : DEFAULT_AI_CHOICE;
-  const steps = aiPlan(choice, tier).flatMap((p): Step[] => {
+  // 이번 달 사용량을 다 쓴 회사는 빼고 다른 회사로 (2027-01-01 사용자). 다음 달이 되면 달 글자가 달라 저절로 풀린다
+  const month = seoulMonth();
+  const out = await repo.listAiOut(month).catch((): AiProvider[] => []);
+  const steps = aiPlan(choice, tier, out).flatMap((p): Step[] => {
     const apiKey = p.provider === "claude" ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY;
     if (!apiKey) return [];
     return p.provider === "claude" ? [{ provider: "claude", apiKey, model: p.model as "opus" | "sonnet" }] : [{ provider: "openai", apiKey, model: "sol" }];
@@ -66,7 +69,15 @@ async function run<T>(tier: AiModel, call: (s: Step) => Promise<Try<T>>): Promis
   let error = OFF;
   for (const s of steps) {
     const res = await call(s);
-    if (res.ok) return { ok: true, data: res.data, model: NAME[s.model] };
+    if (res.ok) {
+      // 둘 다 막혀 시도한 회사가 됐다면 그사이 충전한 것 — 표시를 푼다
+      if (out.includes(s.provider)) await repo.setAiOut(s.provider, null).catch(() => {});
+      return { ok: true, data: res.data, model: NAME[s.model] };
+    }
+    if (res.out) {
+      await repo.setAiOut(s.provider, month).catch(() => {});
+      console.warn(`[ai] ${s.provider} 학교 키가 이번 달 사용량을 다 썼어요 — ${month} 동안 다른 회사로 씀`);
+    }
     error = res.error;
     if (!res.retry) break;
   }
@@ -75,13 +86,17 @@ async function run<T>(tier: AiModel, call: (s: Step) => Promise<Try<T>>): Promis
 }
 
 /** Claude 오류 → 다른 회사로 넘어갈지 (400 은 요청 자체 문제라 멈춘다. 단 잔액 부족 400 은 넘어간다) */
-function claudeFail(e: unknown): { ok: false; error: string; retry: boolean } {
-  return { ok: false, error: aiError(e), retry: !(e instanceof Anthropic.BadRequestError && !/credit|billing|balance/i.test(e.message)) };
+const OUT_ERROR = "학교 AI 키가 이번 달 사용량을 다 썼어요. 다른 모델로 바꿔 주세요";
+function claudeFail(e: unknown): { ok: false; error: string; retry: boolean; out?: boolean } {
+  const out = e instanceof Anthropic.APIError && isMonthlyOut(e.message);
+  if (out) return { ok: false, error: OUT_ERROR, retry: true, out };
+  return { ok: false, error: aiError(e), retry: !(e instanceof Anthropic.BadRequestError) };
 }
-function openaiFail(status: number, message: string): { ok: false; error: string; retry: boolean } {
+function openaiFail(status: number, message: string): { ok: false; error: string; retry: boolean; out?: boolean } {
   if (status === 0) return { ok: false, error: "AI가 이 요청을 처리하지 못했어요. 직접 입력해 주세요", retry: false };
+  if (status > 0 && isMonthlyOut(message)) return { ok: false, error: OUT_ERROR, retry: true, out: true };
   const error = status === 429 ? "AI 사용량이 많아요. 잠시 뒤 다시 눌러 주세요" : status === 401 || status === 403 ? "AI 키를 확인해 주세요" : `AI 호출 실패 (${status > 0 ? status : "연결"})`;
-  return { ok: false, error, retry: status !== 400 || /quota|billing/i.test(message) };
+  return { ok: false, error, retry: status !== 400 };
 }
 
 /** 정해진 형식(zod)으로 답을 받는다 */

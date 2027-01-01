@@ -12,6 +12,7 @@
   - 관리자가 서버 환경변수에 학교 키 둘을 넣는다: `ANTHROPIC_API_KEY` · `OPENAI_API_KEY`(ChatGPT, 모델 이름은 `OPENAI_MODEL`, 기본 `gpt-6.2-sol`). 하나만 넣어도 된다.
   - 선생님은 내 정보 › AI 모델 또는 글 짓기 도구 줄의 모델 칩에서 고른다(계정마다 저장, 기본 Opus 5.5). Opus 를 고르면 생기부 글(record)만 Opus, 나머지 작업은 Sonnet. Sol 을 고르면 모든 작업이 Sol.
   - 고른 쪽이 한도·장애·잔액 문제로 막히면 다른 회사 모델로 한 번 넘어간다 (`lib/domain/ai-quota.ts` aiPlan).
+  - (2027-01-01) 학교 키가 이번 달 사용량을 다 쓰면(`isMonthlyOut`: 잔액 부족 · 월 한도 · quota) 그 회사를 그 달 동안 막고(app_state `ai_out_<회사>`) 다른 회사로만 쓴다. 화면은 흐리게 "이번 달 사용 불가". 다음 달 1일에 저절로 풀린다.
   - 1인당 하루 300회(한국 날짜, `AI_DAILY_LIMIT`, 2026-12-31 100 → 300). AI 를 한 번 부를 때마다 1회, 실패하면 돌려준다. 다 쓰면 "오늘 AI를 300번 다 썼어요" 안내.
   - ChatGPT 로 보낼 때도 같은 규칙(가명ID만, 확인 후 반영)을 따른다. PDF·이미지는 Responses API 입력으로 바꿔 보낸다(`lib/server/ai/openai.ts`).
   - 개인 Claude·ChatGPT 계정(구독) 연결과 화면 아래 사용량 그래프는 2026-12-31 사용자가 보류했다 — 웹앱은 서버가 선생님 PC 로그인에 닿을 수 없어 교점처럼 PC 도우미가 필요하다.

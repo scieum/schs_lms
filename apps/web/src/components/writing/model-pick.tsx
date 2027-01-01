@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cx } from "@/components/ui";
-import { AI_CHOICES, type AiChoice, type AiProvider } from "@/lib/domain/ai-quota";
+import { AI_CHOICES, effectiveChoice, type AiChoice, type AiProvider } from "@/lib/domain/ai-quota";
 import { getAiModelAction, setAiModelAction, type AiModelState } from "@/app/(app)/me/ai-actions";
 
 // AI 모델 고르기 (Figma N97a·b·c·d): 학교 키 Claude Opus 5.5 · Sonnet 5.5 · ChatGPT Sol 6.2.
@@ -10,6 +10,9 @@ import { getAiModelAction, setAiModelAction, type AiModelState } from "@/app/(ap
 
 const LOGO: Record<AiProvider, string> = { claude: "/brand/claude.png", openai: "/brand/chatgpt.png" };
 const choiceOf = (id: AiChoice) => AI_CHOICES.find((c) => c.id === id)!;
+const NAME: Record<AiProvider, string> = { claude: "Claude", openai: "ChatGPT" };
+/** 이번 달 다 쓴 회사 안내 (Figma N97f): "Claude는 이번 달 사용량을 다 썼어요 · ChatGPT로 써요" */
+const outLine = (out: AiProvider[]) => out.length === 1 ? `${NAME[out[0]]}는 이번 달 사용량을 다 썼어요 · ${NAME[out[0] === "claude" ? "openai" : "claude"]}로 써요` : "두 AI 모두 이번 달 사용량을 다 썼어요";
 
 function useAiModel(initial?: AiModelState) {
   const [state, setState] = useState<AiModelState | null>(initial ?? null);
@@ -51,7 +54,9 @@ export function ModelPick() {
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
   }, [open]);
   if (!state) return null;
-  const c = choiceOf(state.model);
+  // 고른 회사가 이번 달 막혔으면 실제로 쓰는 다른 회사 모델을 보여 준다
+  const cur = effectiveChoice(state.model, state.out);
+  const c = choiceOf(cur);
   return (
     <div ref={box} className="relative shrink-0 self-start">
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`AI 모델: ${c.name}`} title={error || "AI 모델"} disabled={pending} onClick={() => setOpen((o) => !o)}
@@ -61,19 +66,21 @@ export function ModelPick() {
         <svg aria-hidden viewBox="0 0 24 24" width={16} height={16} className={cx("text-sub transition-transform", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
-        <div role="menu" aria-label="AI 모델" className="absolute left-0 top-full z-30 mt-1 w-[300px] max-w-[calc(100vw-32px)] rounded-card border border-line bg-[#fff] p-1.5 shadow-[0_8px_24px_rgba(28,32,51,0.10)]">
+        <div role="menu" aria-label="AI 모델" className="absolute left-0 top-full z-30 mt-1 w-[320px] max-w-[calc(100vw-32px)] rounded-card border border-line bg-[#fff] p-1.5 shadow-[0_8px_24px_rgba(28,32,51,0.10)]">
+          {state.out.length > 0 && <p className="rounded-control bg-wait-soft px-2.5 py-2 text-[12px] font-medium text-[#9a6400]">{outLine(state.out)}</p>}
           {(["claude", "openai"] as const).map((prov, gi) => (
             <div key={prov} className={gi ? "mt-1 border-t border-soft pt-1" : ""}>
               <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium text-mute">{prov === "claude" ? "Claude" : "ChatGPT"}</div>
               {AI_CHOICES.filter((o) => o.provider === prov).map((o) => {
-                const on = o.id === state.model;
+                const on = o.id === cur;
+                const off = state.out.includes(o.provider);
                 return (
-                  <button key={o.id} type="button" role="menuitemradio" aria-checked={on} onClick={() => { pick(o.id); setOpen(false); }}
-                    className={cx("flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-key", on ? "bg-key-soft" : "hover:bg-bg")}>
+                  <button key={o.id} type="button" role="menuitemradio" aria-checked={on} disabled={off} onClick={() => { pick(o.id); setOpen(false); }}
+                    className={cx("flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-key disabled:cursor-not-allowed disabled:opacity-45", on ? "bg-key-soft" : "enabled:hover:bg-bg")}>
                     <Image src={LOGO[o.provider]} alt="" width={24} height={24} className="shrink-0 rounded-[6px]" />
                     <span className="min-w-0 flex-1">
                       <span className={cx("block text-[14px] font-bold", on ? "text-key-strong" : "text-ink")}>{o.short}</span>
-                      <span className="block text-[12px] text-mute">{o.note}</span>
+                      <span className="block text-[12px] text-mute">{off ? `이번 달 사용 불가 · ${state.reopen}에 다시 열려요` : o.note}</span>
                     </span>
                     {on && <svg aria-hidden viewBox="0 0 24 24" width={18} height={18} className="shrink-0 text-key" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
                   </button>
@@ -93,19 +100,22 @@ export function AiModelCard({ initial }: { initial: AiModelState }) {
   const { state, pick, pending, error } = useAiModel(initial);
   const s = state ?? initial;
   const full = s.used >= s.limit;
+  const cur = effectiveChoice(s.model, s.out);
   return (
     <section id="ai" className="surface scroll-mt-6 rounded-card p-5 md:p-6">
       <h2 className="mb-3 text-[17px] font-bold md:text-lg">AI 모델</h2>
+      {s.out.length > 0 && <p className="mb-3 rounded-inner bg-wait-soft px-3 py-2.5 text-[13px] font-medium text-[#9a6400]">{s.out.length === 1 ? `${NAME[s.out[0]]} 학교 키가 이번 달 사용량을 다 썼어요. ${s.reopen}까지 ${choiceOf(cur).name}로 써요` : `두 AI 모두 이번 달 사용량을 다 썼어요. 관리자에게 알려 주세요`}</p>}
       <div role="radiogroup" aria-label="AI 모델" className="flex flex-col gap-1.5">
         {AI_CHOICES.map((c) => {
-          const on = c.id === s.model;
+          const on = c.id === cur;
+          const off = s.out.includes(c.provider);
           return (
-            <button key={c.id} type="button" role="radio" aria-checked={on} disabled={pending} onClick={() => pick(c.id)}
-              className={cx("flex items-center gap-3 rounded-inner py-2.5 pl-3 pr-3.5 text-left", on ? "bg-key-soft" : "bg-bg hover:bg-soft")}>
+            <button key={c.id} type="button" role="radio" aria-checked={on} disabled={pending || off} onClick={() => pick(c.id)}
+              className={cx("flex items-center gap-3 rounded-inner py-2.5 pl-3 pr-3.5 text-left disabled:cursor-not-allowed", off && "opacity-45", on ? "bg-key-soft" : "bg-bg enabled:hover:bg-soft")}>
               <Image src={LOGO[c.provider]} alt="" width={28} height={28} className="shrink-0 rounded-[6px]" />
               <span className="min-w-0 flex-1">
                 <span className={cx("block text-[15px] font-bold", on ? "text-key-strong" : "text-ink")}>{c.name}</span>
-                <span className="block text-[12px] text-mute">{c.note}</span>
+                <span className="block text-[12px] text-mute">{off ? `이번 달 사용 불가 · ${s.reopen}에 다시 열려요` : c.note}</span>
               </span>
               <span aria-hidden className={cx("size-[18px] shrink-0 rounded-full bg-[#fff]", on ? "border-[5px] border-key" : "border-[1.5px] border-faint")} />
             </button>

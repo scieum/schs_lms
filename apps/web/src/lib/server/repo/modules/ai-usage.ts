@@ -1,5 +1,5 @@
 import "server-only";
-import { DEFAULT_AI_CHOICE, isAiChoice, type AiChoice } from "@/lib/domain/ai-quota";
+import { DEFAULT_AI_CHOICE, isAiChoice, type AiChoice, type AiProvider } from "@/lib/domain/ai-quota";
 import { check, db, isUuid } from "../supabase";
 
 // AI 하루 사용량 · 고른 모델 (Figma N97). 표는 0044_ai_usage.sql.
@@ -11,9 +11,14 @@ export interface AiUsageRepo {
   getAiUse(accountId: string, day: string): Promise<number>;
   getAiModel(accountId: string): Promise<AiChoice>;
   setAiModel(accountId: string, model: AiChoice): Promise<void>;
+  /** 학교 키가 이번 달 사용량을 다 쓴 회사 (app_state ai_out_<회사> = "2027-01") */
+  listAiOut(month: string): Promise<AiProvider[]>;
+  setAiOut(provider: AiProvider, month: string | null): Promise<void>;
 }
 
-const g = globalThis as unknown as { __schsaiuse?: Map<string, number>; __schsaimodel?: Map<string, AiChoice> };
+const g = globalThis as unknown as { __schsaiuse?: Map<string, number>; __schsaimodel?: Map<string, AiChoice>; __schsaiout?: Map<AiProvider, string> };
+const outs = () => (g.__schsaiout ??= new Map());
+const PROVIDERS: AiProvider[] = ["claude", "openai"];
 const uses = () => (g.__schsaiuse ??= new Map());
 const models = () => (g.__schsaimodel ??= new Map());
 
@@ -32,6 +37,12 @@ export const demoAiUsage: AiUsageRepo = {
   },
   async setAiModel(id, model) {
     models().set(id, model);
+  },
+  async listAiOut(month) {
+    return PROVIDERS.filter((p) => outs().get(p) === month);
+  },
+  async setAiOut(provider, month) {
+    if (month) outs().set(provider, month); else outs().delete(provider);
   },
 };
 
@@ -63,5 +74,13 @@ export const supabaseAiUsage: AiUsageRepo = {
     const res = await db().from("account_prefs").upsert({ account_id: id, ai_model: model, updated_at: new Date().toISOString() }, { onConflict: "account_id" });
     if (missing(res.error)) throw new Error(NEED44);
     check(res);
+  },
+  async listAiOut(month) {
+    const r = await db().from("app_state").select("key, value").in("key", PROVIDERS.map((p) => `ai_out_${p}`));
+    if (r.error) return [];
+    return ((r.data ?? []) as { key: string; value: unknown }[]).filter((x) => x.value === month).map((x) => x.key.slice(7) as AiProvider);
+  },
+  async setAiOut(provider, month) {
+    check(await db().from("app_state").upsert({ key: `ai_out_${provider}`, value: month ?? "", updated_at: new Date().toISOString() }));
   },
 };
